@@ -7,7 +7,8 @@ Project View → Building Slice → Floor Selection → Home Selection → Home 
 ## Stack
 
 - Next.js (App Router, TypeScript, standalone output)
-- Three.js + React Three Fiber + Drei (3D building, floor slicing, camera transitions)
+- PlayCanvas (main page: WebGPU with WebGL2 fallback, `src/scene-pc/`)
+- Three.js + React Three Fiber + Drei (`/vastu-heights`, `src/components/scene/`)
 - Framer Motion (UI panels and overlays)
 - Tailwind CSS v4
 - Deployed on the Maharack server: PM2 + nginx + Let's Encrypt
@@ -41,10 +42,14 @@ Production build: `npm run build && npm start` (Node ≥ 20.9).
   and loungers, a glass residents' gym and a children's playground. The intro
   camera sweeps from the main gate up to the aerial view.
 - Available homes show a **Reserve** button: ₹30,000 + 18% GST, fully
-  refundable. Requests are recorded via `POST /api/reserve` to
-  `data/reservations.jsonl` and listed in the admin Monitoring section.
-  No payment gateway is wired — integrate Razorpay/Stripe in
-  `src/components/ui/HomePanel.tsx` (`payReservation`) when ready.
+  refundable. The visitor leaves a name, phone and optional email, and
+  `POST /api/reserve` records the request in `reservations.jsonl`. **No payment
+  is taken on the site**: no payment gateway is wired, so the sales desk
+  collects the fee.
+- **Request Details** collects the same contact details via `POST /api/enquiry`
+  into `enquiries.jsonl`.
+- Both kinds of request are listed at the top of the admin console. There is no
+  email or SMS alert, so check the console for new ones.
 - Hovering any **room** inside an opened home shows its name and
   floor-plan-style dimensions (e.g. *Kitchen · 17'5" × 9'0"*); campus
   amenities (gate, playground, parking, garden) have hover labels too. Room
@@ -56,21 +61,23 @@ Production build: `npm run build && npm start` (Node ≥ 20.9).
 ## Data & privacy model
 
 Internal records live **server-side only** (`src/server/data.ts`, persisted to
-`data/store.json` at runtime). The public frontend only ever receives the
+`store.json` in the data folder at runtime). The data folder is `DATA_DIR`, or
+`./data` when that is unset. The public frontend only ever receives the
 payload produced by `src/server/public.ts`, which:
 
 - **never** copies `internalResidentReference`,
-- strips configuration, areas, orientation and assets for homes marked `private`,
+- strips the display name, configuration, areas, orientation and assets for
+  homes marked `private`,
 - resolves display labels according to the resident display mode:
 
 | Mode | Behaviour |
 | --- | --- |
-| `fictional-demo` (default) | shows the sample residence names from demo data |
+| `fictional-demo` (default) | shows sample residence names where "Show public display name" is ticked |
 | `approved-display-name` | shows a name only when an admin has approved it (`showPublicName`) |
 | `hidden` | generic labels — Home A, Home B, Home C |
 
-Verify yourself: `grep -r "internalResidentReference" .next/static` after a
-build returns nothing.
+Verify yourself: `curl -s localhost:3000/api/project | grep -c INTERNAL-REF`
+prints 0.
 
 ## Updating floors, names and home details
 
@@ -83,7 +90,8 @@ Everything is editable from the password-protected admin console at
 - set availability (`available` / `reserved` / `sold` / `private` — private
   hides all details publicly),
 - edit GLB mesh ID associations,
-- upload floor plans and interior images (served from `data/uploads/`),
+- upload and remove floor plans and interior images (stored in `uploads/` in the
+  data folder, public only after Publish),
 - switch the resident display mode,
 - **Preview draft** (opens `/?preview=1`) before **Publish**.
 
@@ -115,11 +123,12 @@ swapping in `useGLTF`.
 
 ## Monitoring & analytics
 
-- Client errors are reported to `POST /api/monitor` → `data/errors.jsonl`.
+- Client errors are reported to `POST /api/monitor` → `errors.jsonl`.
 - Floor/home interactions are tracked via `POST /api/analytics` →
-  `data/analytics.jsonl` (events: floor-selected, home-selected,
+  `analytics.jsonl` (events: floor-selected, home-selected,
   floor-plan-viewed, interiors-viewed, details-requested).
-- Both are viewable in the admin console under *Monitoring*.
+- Both are viewable in the admin console under *Monitoring*, and are rotated at
+  5 MB.
 
 ## Deployment (current production)
 
@@ -127,12 +136,17 @@ The app runs on the Maharack server (68.183.84.5) as a PM2 app behind nginx:
 
 ```bash
 # on the server
+export PATH=/opt/node22/bin:$PATH
 cd /var/www/housing-maharack
 git pull
-npm ci && npm run build
+npm ci && npm run build      # also copies public/ and .next/static into the standalone output
 pm2 restart housing-maharack
 ```
 
 - PM2 app `housing-maharack` runs the standalone server (`node .next/standalone/server.js`, port 3015) with Node 22 from `/opt/node22`.
-- nginx vhost `/etc/nginx/sites-available/housing.maharack.com` proxies to it; TLS via Let's Encrypt (auto-renew).
+- `/var/www/housing-maharack-data/ecosystem.config.js` sets `ADMIN_PASSWORD` and
+  `DATA_DIR=/var/www/housing-maharack-data/data`. **Keep `DATA_DIR` outside the
+  app folder**: every build recreates `.next/standalone`, and anything stored in
+  it is lost.
+- nginx vhost `/etc/nginx/sites-available/housing.maharack.com` proxies to it, limits request sizes and rates; TLS via Let's Encrypt (auto-renew).
 - DNS: `housing.maharack.com` → A record `68.183.84.5` (Cloudflare).

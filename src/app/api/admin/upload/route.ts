@@ -24,8 +24,8 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    saveUpload(kind, homeId, file.name, Buffer.from(await file.arrayBuffer()));
-    return NextResponse.json({ ok: true });
+    const draft = saveUpload(kind, homeId, file.name, Buffer.from(await file.arrayBuffer()));
+    return NextResponse.json({ ok: true, draft });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Upload failed" }, { status: 400 });
   }

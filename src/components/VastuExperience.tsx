@@ -72,7 +72,7 @@ function BuildingPills({
             </span>
             {b.towerName}
             <span className={active ? "text-amber-300" : "text-slate-400"} title={b.vastuElement}>
-              {ELEMENT_ICON[b.vastuElement] ?? "◯"}
+              {ELEMENT_ICON[b.vastuElement.split(" ")[0]] ?? "◯"}
             </span>
           </button>
         );
@@ -328,11 +328,13 @@ export default function VastuExperience() {
             </span>
           </div>
           {project?.tagline && (
-            <p className="max-w-[300px] text-[11px] text-slate-500">{project.tagline}</p>
+            <p className={`max-w-[300px] text-[11px] text-slate-500 ${selectedBuilding ? "hidden md:block" : ""}`}>
+              {project.tagline}
+            </p>
           )}
           {/* building selector pills */}
           {project && (
-            <div className="mt-1">
+            <div className={`mt-1 ${selectedBuilding ? "hidden md:block" : ""}`}>
               <BuildingPills
                 buildings={project.buildings}
                 selected={selectedBuildingId}
@@ -343,14 +345,14 @@ export default function VastuExperience() {
         </div>
 
         {/* Legend */}
-        <div className="pointer-events-auto mt-1">
+        <div className="pointer-events-auto mt-1 hidden sm:block">
           <Legend />
         </div>
       </div>
 
       {/* ── Left sidebar — floor selector (appears when a building is selected) ── */}
       {selectedBuilding && (
-        <div className="pointer-events-auto absolute bottom-4 left-3 top-[120px] z-10 flex w-[100px] flex-col gap-2 overflow-hidden">
+        <div className="pointer-events-auto absolute bottom-4 left-3 top-[72px] z-10 md:top-[120px] flex w-[100px] flex-col gap-2 overflow-hidden">
           <div className="rounded-2xl bg-white/90 p-2 shadow backdrop-blur">
             <div className="mb-1.5 text-[9px] font-bold uppercase tracking-widest text-slate-400">Floors</div>
             <FloorStrip
@@ -363,7 +365,7 @@ export default function VastuExperience() {
       )}
 
       {/* ── Right sidebar — building info + floor homes panel ── */}
-      {selectedBuilding && (
+      {selectedBuilding && !selectedHome && (
         <div className="pointer-events-auto absolute right-3 top-[72px] z-10 flex w-[260px] flex-col gap-3">
           <div className="rounded-2xl bg-white/92 p-3 shadow backdrop-blur">
             <BuildingHeader building={selectedBuilding} />

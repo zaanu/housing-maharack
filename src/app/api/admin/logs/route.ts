@@ -9,6 +9,7 @@ export async function GET() {
   return NextResponse.json({
     analytics: readLogTail("analytics.jsonl"),
     errors: readLogTail("errors.jsonl", 100),
-    reservations: readLogTail("reservations.jsonl", 200),
+    reservations: readLogTail("reservations.jsonl", Infinity),
+    enquiries: readLogTail("enquiries.jsonl", Infinity),
   });
 }

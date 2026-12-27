@@ -15,7 +15,7 @@ import { clearInteriorCache } from "./interiors";
 import { LabelLayer } from "./labels";
 import { SceneContext } from "./context";
 import { LightingRig } from "./lighting";
-import { OrbitCamera, PRESETS } from "./camera";
+import { OrbitCamera, type PRESETS } from "./camera";
 import { Tower } from "./tower";
 import { Site } from "./site";
 import { Environment } from "./environment";
@@ -321,7 +321,7 @@ export class SceneApp {
     this.lighting.top.light!.intensity = floor != null ? 0.55 : THEMES[this.mode].top.intensity;
     const portrait = this.canvas.clientHeight > this.canvas.clientWidth * 1.1;
     if (floor == null) {
-      if (this.camera.interacted) this.camera.flyTo(PRESETS.aerial);
+      if (this.camera.interacted) this.camera.preset("aerial");
       return;
     }
     const y = floorY(floor.number);

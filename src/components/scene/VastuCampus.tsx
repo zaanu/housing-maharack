@@ -22,7 +22,8 @@ function Brahmasthan() {
 
   const rings = [R * 0.15, R * 0.35, R * 0.55, R * 0.8];
   return (
-    <group>
+    // sits above the paved zone (y 0.04); layers are spaced for depth precision
+    <group position={[0, 0.08, 0]}>
       {/* main courtyard ground — light warm stone */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <circleGeometry args={[R, 64]} />
@@ -30,7 +31,7 @@ function Brahmasthan() {
       </mesh>
       {/* concentric mandala rings */}
       {rings.map((r, i) => (
-        <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
+        <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0]}>
           <ringGeometry args={[r - 0.08, r, 64]} />
           <meshStandardMaterial color={i % 2 === 0 ? "#c8bfb0" : "#d8d0c0"} roughness={0.8} />
         </mesh>
@@ -39,7 +40,7 @@ function Brahmasthan() {
       {Array.from({ length: 8 }, (_, i) => {
         const a = (i * Math.PI) / 4;
         return (
-          <mesh key={`r${i}`} rotation={[-Math.PI / 2, 0, a]} position={[0, 0.005, 0]}>
+          <mesh key={`r${i}`} rotation={[-Math.PI / 2, 0, a]} position={[0, 0.09, 0]}>
             <planeGeometry args={[0.08, R * 1.6]} />
             <meshStandardMaterial color="#b8b0a0" roughness={0.8} />
           </mesh>
@@ -66,7 +67,7 @@ function Brahmasthan() {
 
       {/* Ishan (NE) — water feature */}
       <group position={[R * 0.62, 0, -R * 0.62]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]} receiveShadow>
           <circleGeometry args={[3, 32]} />
           <meshStandardMaterial color="#5a9ab8" roughness={0.1} metalness={0.3} />
         </mesh>
@@ -75,7 +76,7 @@ function Brahmasthan() {
           <meshStandardMaterial color="#d8d0c0" roughness={0.7} />
         </mesh>
         {/* water ripple ring */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.15, 0]}>
           <ringGeometry args={[1.2, 1.35, 32]} />
           <meshStandardMaterial color="#7ab8d4" roughness={0.1} transparent opacity={0.7} />
         </mesh>
@@ -101,7 +102,7 @@ function Brahmasthan() {
         [0, R, 0, Math.PI * 3 / 4, 4],    // W
         [0, R, 0, Math.PI * 5 / 4, 4],    // S
       ] as Array<[number, number, number, number, number]>).map(([, r, , a, w], i) => (
-        <mesh key={`path${i}`} rotation={[-Math.PI / 2, 0, a]} position={[Math.sin(a) * r * 0.5, 0.002, Math.cos(a) * r * 0.5]}>
+        <mesh key={`path${i}`} rotation={[-Math.PI / 2, 0, a]} position={[Math.sin(a) * r * 0.5, 0.03, Math.cos(a) * r * 0.5]}>
           <planeGeometry args={[w * 0.5, r * 0.6]} />
           <meshStandardMaterial color="#d8d0c0" roughness={0.9} />
         </mesh>
@@ -123,13 +124,13 @@ function CampusPaths() {
   return (
     <group>
       {DIRS.map(({ a, p }, i) => (
-        <mesh key={i} rotation={[-Math.PI / 2, 0, a]} position={[p[0] / 2, 0.002, p[2] / 2]}>
+        <mesh key={i} rotation={[-Math.PI / 2, 0, a]} position={[p[0] / 2, 0.07, p[2] / 2]}>
           <planeGeometry args={[2.5, 30]} />
           <meshStandardMaterial color="#d0c8b8" roughness={0.9} />
         </mesh>
       ))}
       {/* Outer ring road connecting all 4 towers */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.003, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
         <ringGeometry args={[38, 41, 64]} />
         <meshStandardMaterial color="#ccc4b4" roughness={0.9} />
       </mesh>
@@ -148,7 +149,7 @@ function CampusGround() {
         <meshStandardMaterial color="#7a9e68" roughness={1} />
       </mesh>
       {/* paved campus zone */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]} receiveShadow>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]} receiveShadow>
         <circleGeometry args={[55, 64]} />
         <meshStandardMaterial color="#c8bfb0" roughness={0.95} />
       </mesh>
@@ -156,7 +157,7 @@ function CampusGround() {
       {([
         [18, 0, 0], [-18, 0, 0], [0, 0, 18], [0, 0, -18],
       ] as [number,number,number][]).map((p, i) => (
-        <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[p[0], 0.006, p[2]]}>
+        <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[p[0], 0.2, p[2]]}>
           <circleGeometry args={[5, 24]} />
           <meshStandardMaterial color="#88a870" roughness={1} />
         </mesh>
@@ -195,20 +196,18 @@ function CampusGround() {
 
 function TowerLabel({
   building,
-  position,
   isSelected,
   onClick,
 }: {
   building: VastuBuilding;
-  position: [number, number, number];
   isSelected: boolean;
   onClick: () => void;
 }) {
   const roofH = vastuFloorY(66) + 1;
   return (
     <Html
-      position={[position[0], roofH, position[2]]}
-      center distanceFactor={28} zIndexRange={[10, 0]}
+      position={[0, roofH, 0]}
+      center zIndexRange={[10, 0]}
     >
       <button
         onClick={(e) => { e.stopPropagation(); onClick(); }}
@@ -225,6 +224,12 @@ function TowerLabel({
       </button>
     </Html>
   );
+}
+
+/** Aerial pose (eye + target) that keeps all four 80-unit towers in frame. */
+function overview(aspect: number): [number, number, number, number, number, number] {
+  const k = aspect < 0.9 ? 1.5 : 1;
+  return [118 * k, 84 * k, 104 * k, 0, 34, 0];
 }
 
 // ── Camera rig ────────────────────────────────────────────────────────────────
@@ -252,7 +257,7 @@ function VastuCameraRig({
     // opening sweep: high aerial view of the full campus
     c.setLookAt(2, 5, 80, 0, 18, 0, false);
     const t = setTimeout(() => {
-      if (intro.current && c) c.setLookAt(85 * zoomOut, 60 * zoomOut, 75 * zoomOut, 0, 25, 0, true);
+      if (intro.current && c) c.setLookAt(...overview(aspect), true);
       intro.current = false;
     }, 2200);
     return () => { clearTimeout(t); c.removeEventListener("controlstart", onStart); };
@@ -267,7 +272,7 @@ function VastuCameraRig({
     if (!selectedBuilding) {
       // show all 4 towers
       c.minDistance = 20;
-      if (!intro.current) c.setLookAt(85 * zoomOut, 60 * zoomOut, 75 * zoomOut, 0, 25, 0, true);
+      if (!intro.current) c.setLookAt(...overview(aspect), true);
       return;
     }
 
@@ -294,7 +299,7 @@ function VastuCameraRig({
     if (pent && focus) {
       c.setLookAt(
         bx + focus.x * 0.85 + (focus.x < 0 ? -1.5 : 1.5),
-        bz + y + 3.2, bz + 12,
+        y + 3.2, bz + 12,
         bx + focus.x * 0.85, y + 1.2, bz + 0.6,
         true
       );
@@ -330,7 +335,7 @@ function VastuCameraRig({
 
   return (
     <CameraControls ref={controls} makeDefault
-      minDistance={8} maxDistance={200}
+      minDistance={8} maxDistance={320}
       dollySpeed={0.35} maxPolarAngle={Math.PI / 2 - 0.04} smoothTime={0.5}
     />
   );
@@ -365,13 +370,13 @@ export default function VastuCampus({
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ position: [75, 55, 70], fov: 45 }}
+      camera={{ position: [75, 55, 70], fov: 45, near: 1, far: 600 }}
       onCreated={onReady}
       onPointerMissed={onClearSelection}
       className="touch-none"
     >
       <color attach="background" args={["#dfeaf2"]} />
-      <fog attach="fog" args={["#dfeaf2", 130, 280]} />
+      <fog attach="fog" args={["#dfeaf2", 260, 480]} />
       <hemisphereLight args={["#d0e5f5", "#e8ddc8", 0.85]} />
       <ambientLight intensity={0.18} color="#ffe8c8" />
       <directionalLight
@@ -408,7 +413,6 @@ export default function VastuCampus({
             />
             <TowerLabel
               building={building}
-              position={pos}
               isSelected={isActive}
               onClick={() => onSelectBuilding(building.buildingId)}
             />

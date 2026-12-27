@@ -50,7 +50,7 @@ export class OrbitCamera {
     this.bind();
     // cinematic opening: street level at the gate, then rise to the aerial view
     this.introTimer = setTimeout(() => {
-      if (!this.interacted) this.flyTo(PRESETS.aerial);
+      if (!this.interacted) this.flyTo(this.presetPose("aerial"));
       this.introTimer = null;
     }, 2300);
   }
@@ -174,14 +174,20 @@ export class OrbitCamera {
     }
   }
 
+  /** Portrait screens see a narrower slice of the scene, so step further back. */
+  private presetPose(name: keyof typeof PRESETS): Pose {
+    const portrait = this.el.clientHeight > this.el.clientWidth * 1.1;
+    const pose = PRESETS[name];
+    return portrait ? { ...pose, dist: pose.dist * 1.55 } : pose;
+  }
+
   preset(name: keyof typeof PRESETS) {
     this.markInteracted();
-    this.flyTo(PRESETS[name]);
+    this.flyTo(this.presetPose(name));
   }
 
   reset() {
-    this.markInteracted();
-    this.flyTo(PRESETS.aerial);
+    this.preset("aerial");
   }
 
   resumeIdle() {

@@ -247,20 +247,32 @@ export default function Experience() {
 
       {/* header */}
       <header className="pointer-events-none absolute left-0 right-0 top-0 z-20 flex flex-col gap-2 p-4 md:p-5">
-        <div className="flex items-start justify-between">
-          <div className="pointer-events-auto rounded-2xl bg-white/85 px-4 py-2.5 shadow backdrop-blur">
-            <h1 className="text-base font-bold leading-tight text-slate-900 md:text-lg">
-              {project?.projectName ?? "Maharack Heights"}
-            </h1>
-            <p className="text-xs text-slate-500">
-              {project?.towerName ?? "Tower A"} · Interactive Digital Twin
-              {deviceType && (
-                <span className="ml-2 hidden rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:inline">
-                  {deviceType}
-                </span>
-              )}
-              {previewMode && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">PREVIEW</span>}
-            </p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-col items-start gap-2">
+            <div className="pointer-events-auto rounded-2xl bg-white/85 px-4 py-2.5 shadow backdrop-blur">
+              <h1 className="text-base font-bold leading-tight text-slate-900 md:text-lg">
+                {project?.projectName ?? "Maharack Heights"}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {project?.towerName ?? "Tower A"} · Interactive Digital Twin
+                {deviceType && (
+                  <span className="ml-2 hidden rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:inline">
+                    {deviceType}
+                  </span>
+                )}
+                {previewMode && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">PREVIEW</span>}
+              </p>
+            </div>
+            <nav className="hidden md:block">
+              <ol className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/85 px-3.5 py-1.5 text-[11px] shadow backdrop-blur">
+                {STAGES.map((s, i) => (
+                  <li key={s} className="flex items-center gap-1">
+                    {i > 0 && <span className="text-slate-300">→</span>}
+                    <span className={i <= stageIndex ? "font-semibold text-slate-900" : "text-slate-400"}>{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </nav>
           </div>
           <div className="flex flex-col items-end gap-2">
             <div className="hidden sm:block">
@@ -310,16 +322,6 @@ export default function Experience() {
             </a>
           </div>
         </div>
-        <nav className="hidden md:block">
-          <ol className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/85 px-3.5 py-1.5 text-[11px] shadow backdrop-blur">
-            {STAGES.map((s, i) => (
-              <li key={s} className="flex items-center gap-1">
-                {i > 0 && <span className="text-slate-300">→</span>}
-                <span className={i <= stageIndex ? "font-semibold text-slate-900" : "text-slate-400"}>{s}</span>
-              </li>
-            ))}
-          </ol>
-        </nav>
       </header>
 
       {/* floor selector */}
@@ -373,7 +375,7 @@ export default function Experience() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
-            className="pointer-events-none absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-900/85 px-4 py-2 text-xs font-medium text-white shadow-lg backdrop-blur"
+            className="pointer-events-none absolute bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+3rem)] left-1/2 z-20 lg:bottom-[max(1.25rem,env(safe-area-inset-bottom))] -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-900/85 px-4 py-2 text-xs font-medium text-white shadow-lg backdrop-blur"
           >
             {selectedFloor
               ? "Tap a home to view its details"

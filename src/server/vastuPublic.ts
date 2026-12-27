@@ -10,7 +10,7 @@ function toPublicHome(home: VastuHome): PublicHome {
     id: home.id,
     floorId: home.floorId,
     homeCode: home.homeCode,
-    label: home.showPublicName && home.publicDisplayName ? home.publicDisplayName : `Unit ${letter}`,
+    label: !isPrivate && home.showPublicName && home.publicDisplayName ? home.publicDisplayName : `Unit ${letter}`,
     letter,
     configuration: isPrivate ? undefined : home.configuration,
     carpetAreaSqFt: isPrivate ? undefined : home.carpetAreaSqFt,
@@ -18,8 +18,7 @@ function toPublicHome(home: VastuHome): PublicHome {
     orientation: isPrivate ? undefined : home.orientation,
     availability: home.availability,
     meshIds: home.meshIds,
-    hasFloorPlan: false,
-    interiorImageCount: 0,
+    interiorUrls: [],
     isPrivate,
   };
 }

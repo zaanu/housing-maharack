@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { appendLog, findHome, getPublished } from "@/server/store";
+import { parseContact } from "@/lib/contact";
+import { findPublicHome, newReference } from "@/server/leads";
+import { appendLog } from "@/server/store";
 
 // Reservation request: ₹30,000 fee + 18% GST, fully refundable.
 // Records the request server-side; payment capture is completed by the
@@ -12,23 +14,27 @@ const RESERVATION = {
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const homeId = typeof body?.homeId === "string" ? body.homeId.slice(0, 64) : "";
-  const hit = homeId ? findHome(getPublished(), homeId) : null;
-
+  const hit = findPublicHome(body?.homeId);
   if (!hit) {
     return NextResponse.json({ error: "Home not found" }, { status: 404 });
   }
   if (hit.home.availability !== "available") {
     return NextResponse.json({ error: "This home is not open for reservation" }, { status: 409 });
   }
+  const parsed = parseContact(body?.contact);
+  if ("error" in parsed) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
 
   const gst = Math.round(RESERVATION.feeInr * RESERVATION.gstRate);
-  const reference = `MH-${Date.now().toString(36).toUpperCase()}`;
+  const reference = newReference();
   appendLog("reservations.jsonl", {
     reference,
+    project: hit.project,
     homeId: hit.home.id,
     homeCode: hit.home.homeCode,
     floorId: hit.floor.id,
+    ...parsed.contact,
     feeInr: RESERVATION.feeInr,
     gstInr: gst,
     totalInr: RESERVATION.feeInr + gst,

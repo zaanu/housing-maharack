@@ -5,6 +5,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import type { PublicFloor, PublicHome } from "@/lib/types";
 import { AVAILABILITY_COLOR, AVAILABILITY_LABEL } from "@/lib/layout";
 import { track } from "@/lib/client";
+import type { Contact } from "@/lib/contact";
+import ContactForm from "./ContactForm";
 import FloorPlanSVG from "./FloorPlanSVG";
 
 type ModalKind = "plan" | "interiors" | "request" | "reserve" | null;
@@ -53,13 +55,8 @@ export default function HomePanel({
   onClose: () => void;
 }) {
   const [modal, setModal] = useState<ModalKind>(null);
-  const [requested, setRequested] = useState(false);
-  const [reserveState, setReserveState] = useState<
-    | { step: "review" }
-    | { step: "paying" }
-    | { step: "done"; reference: string }
-    | { step: "error"; message: string }
-  >({ step: "review" });
+  /** Reference of the request just recorded; null while the form is showing. */
+  const [reference, setReference] = useState<string | null>(null);
 
   const open = (kind: Exclude<ModalKind, null>) => {
     if (!home) return;
@@ -76,27 +73,25 @@ export default function HomePanel({
       floorId: home.floorId,
       homeId: home.id,
     });
-    if (kind === "request") setRequested(true);
-    if (kind === "reserve") setReserveState({ step: "review" });
+    setReference(null);
   };
 
-  const payReservation = async () => {
-    if (!home) return;
-    setReserveState({ step: "paying" });
-    track({ type: "reserve-submitted", floorId: home.floorId, homeId: home.id });
+  const submitLead = async (endpoint: "/api/reserve" | "/api/enquiry", contact: Contact): Promise<string | null> => {
+    if (!home) return null;
+    if (endpoint === "/api/reserve") {
+      track({ type: "reserve-submitted", floorId: home.floorId, homeId: home.id });
+    }
     try {
-      const res = await fetch("/api/reserve", {
+      const res = await fetch(endpoint, {
         method: "POST",
-        body: JSON.stringify({ homeId: home.id }),
+        body: JSON.stringify({ homeId: home.id, contact }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        setReserveState({ step: "error", message: data.error ?? "Reservation failed" });
-      } else {
-        setReserveState({ step: "done", reference: data.reference });
-      }
+      if (!res.ok) return data.error ?? "Could not send your request. Please try again.";
+      setReference(data.reference);
+      return null;
     } catch {
-      setReserveState({ step: "error", message: "Network error — please try again" });
+      return "Network error. Please try again.";
     }
   };
 
@@ -208,14 +203,14 @@ export default function HomePanel({
       <AnimatePresence>
         {modal === "plan" && home && floor && (
           <Modal title={`${home.label} — Floor Plan`} onClose={() => setModal(null)}>
-            {home.hasFloorPlan ? (
+            {home.floorPlanUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={`/api/files/floor-plan/${home.id}`} alt={`${home.label} floor plan`} className="w-full rounded-xl" />
+              <img src={home.floorPlanUrl} alt={`${home.label} floor plan`} className="w-full rounded-xl" />
             ) : (
               <>
                 <FloorPlanSVG floor={floor} selectedHomeId={home.id} />
                 <p className="mt-2 text-xs text-slate-500">
-                  Schematic layout — detailed floor plan can be uploaded from the admin panel.
+                  Schematic layout, not to scale.
                 </p>
               </>
             )}
@@ -223,13 +218,13 @@ export default function HomePanel({
         )}
         {modal === "interiors" && home && (
           <Modal title={`${home.label} — Interiors`} onClose={() => setModal(null)}>
-            {home.interiorImageCount > 0 ? (
+            {home.interiorUrls.length > 0 ? (
               <div className="grid max-h-[60vh] grid-cols-2 gap-2 overflow-y-auto">
-                {Array.from({ length: home.interiorImageCount }, (_, i) => (
+                {home.interiorUrls.map((url, i) => (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    key={i}
-                    src={`/api/files/interior/${home.id}/${i}`}
+                    key={url}
+                    src={url}
                     alt={`${home.label} interior ${i + 1}`}
                     className="w-full rounded-lg object-cover"
                   />
@@ -244,26 +239,26 @@ export default function HomePanel({
         )}
         {modal === "reserve" && home && (
           <Modal title={`Reserve ${home.label}`} onClose={() => setModal(null)}>
-            {reserveState.step === "done" ? (
+            {reference ? (
               <div className="text-center">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100">
                   <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
                     <path d="M4 11.5l5 5L18 6.5" stroke="#059669" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
-                <p className="mt-3 text-sm font-semibold text-slate-900">Reservation recorded</p>
+                <p className="mt-3 text-sm font-semibold text-slate-900">Reservation request received</p>
                 <p className="mt-1 text-sm text-slate-600">
-                  Reference <span className="font-mono font-semibold">{reserveState.reference}</span>.
-                  The sales desk will contact you to complete the secure payment of {inr(FEE + GST)}.
-                  Your reservation fee is <strong>fully refundable</strong>.
+                  Reference <span className="font-mono font-semibold">{reference}</span>.
+                  No payment has been taken. The sales desk will contact you to complete the payment
+                  of {inr(FEE + GST)}, which is <strong>fully refundable</strong>.
                 </p>
               </div>
             ) : (
               <>
                 <p className="text-sm text-slate-600">
-                  Reserve <strong>{home.label}</strong> ({home.configuration}) by paying a token
-                  reservation fee. The fee is <strong>fully refundable</strong> if you choose not
-                  to proceed.
+                  Request a reservation for <strong>{home.label}</strong> ({home.configuration}). The
+                  sales desk will contact you to take the reservation fee, which is{" "}
+                  <strong>fully refundable</strong> if you choose not to proceed.
                 </p>
                 <dl className="mt-4 space-y-1.5 rounded-xl bg-slate-50 p-4 text-sm">
                   <div className="flex justify-between">
@@ -280,29 +275,32 @@ export default function HomePanel({
                   </div>
                 </dl>
                 <p className="mt-2 text-xs text-slate-500">
-                  100% refundable · no questions asked · holds this home for 30 days
+                  No payment is taken now. Once paid, the fee holds this home for 30 days.
                 </p>
-                {reserveState.step === "error" && (
-                  <p className="mt-2 text-sm text-red-600">{reserveState.message}</p>
-                )}
-                <button
-                  onClick={payReservation}
-                  disabled={reserveState.step === "paying"}
-                  className="mt-4 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-60"
-                >
-                  {reserveState.step === "paying" ? "Processing…" : `Pay ${inr(FEE + GST)} & Reserve`}
-                </button>
+                <ContactForm
+                  submitLabel="Request reservation"
+                  onSubmit={(contact) => submitLead("/api/reserve", contact)}
+                />
               </>
             )}
           </Modal>
         )}
         {modal === "request" && home && (
           <Modal title="Request Details" onClose={() => setModal(null)}>
-            <p className="text-sm text-slate-600">
-              {requested
-                ? `Your interest in ${home.label} has been recorded. The sales office will share availability, pricing and visit slots through the published project channels.`
-                : "Recording your request…"}
-            </p>
+            {reference ? (
+              <p className="text-sm text-slate-600">
+                Thank you. Your enquiry about <strong>{home.label}</strong> has been recorded with reference{" "}
+                <span className="font-mono font-semibold">{reference}</span>. The sales desk will contact you with
+                pricing, availability and visit slots.
+              </p>
+            ) : (
+              <>
+                <p className="text-sm text-slate-600">
+                  Ask about pricing, availability and visits for <strong>{home.label}</strong>.
+                </p>
+                <ContactForm submitLabel="Send enquiry" onSubmit={(contact) => submitLead("/api/enquiry", contact)} />
+              </>
+            )}
           </Modal>
         )}
       </AnimatePresence>

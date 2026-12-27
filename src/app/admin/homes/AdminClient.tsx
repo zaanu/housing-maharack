@@ -19,10 +19,23 @@ type AdminHome = {
   orientation?: string;
   availability: Availability;
   meshIds: string[];
+  floorPlanFile?: string;
+  interiorFiles?: string[];
 };
 
 type AdminFloor = { id: string; number: number; label: string; featured: boolean; homes: AdminHome[] };
 type AdminProject = { projectName: string; residentDisplayMode: ResidentDisplayMode; floors: AdminFloor[] };
+
+type Lead = {
+  ts: string;
+  reference: string;
+  project?: string;
+  homeCode: string;
+  name?: string;
+  phone?: string;
+  email?: string;
+};
+type Logs = { analytics: object[]; errors: object[]; reservations: Lead[]; enquiries: Lead[] };
 
 const MODES: ResidentDisplayMode[] = ["fictional-demo", "approved-display-name", "hidden"];
 const AVAILABILITIES: Availability[] = ["available", "reserved", "sold", "private"];
@@ -33,7 +46,9 @@ export default function AdminClient() {
   const [loginError, setLoginError] = useState("");
   const [draft, setDraft] = useState<AdminProject | null>(null);
   const [status, setStatus] = useState("");
-  const [logs, setLogs] = useState<{ analytics: object[]; errors: object[] } | null>(null);
+  /** Bumped on discard so the uncontrolled inputs remount with fresh values. */
+  const [revision, setRevision] = useState(0);
+  const [logs, setLogs] = useState<Logs | null>(null);
 
   const refresh = useCallback(async () => {
     const res = await fetch("/api/admin/project");
@@ -44,6 +59,8 @@ export default function AdminClient() {
     const data = await res.json();
     setDraft(data.draft);
     setAuthed(true);
+    const logsRes = await fetch("/api/admin/logs");
+    if (logsRes.ok) setLogs(await logsRes.json());
   }, []);
 
   useEffect(() => {
@@ -74,7 +91,9 @@ export default function AdminClient() {
     form.set("homeId", homeId);
     form.set("file", file);
     const res = await fetch("/api/admin/upload", { method: "POST", body: form });
-    flash(res.ok ? "Uploaded" : "Upload failed");
+    const data = await res.json().catch(() => null);
+    if (res.ok) setDraft(data.draft);
+    flash(res.ok ? "Uploaded to draft" : `Error: ${data?.error ?? "upload failed"}`);
   };
 
   const login = async (e: React.FormEvent) => {
@@ -147,7 +166,8 @@ export default function AdminClient() {
             <button
               onClick={async () => {
                 await fetch("/api/admin/publish", { method: "DELETE" });
-                refresh();
+                await refresh();
+                setRevision((r) => r + 1);
                 flash("Draft discarded");
               }}
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
@@ -171,6 +191,8 @@ export default function AdminClient() {
             {status}
           </p>
         )}
+
+        {logs && <Leads logs={logs} />}
 
         <section className="mb-6 rounded-2xl bg-white p-4 shadow">
           <h2 className="font-semibold text-slate-900">Resident display mode</h2>
@@ -208,7 +230,7 @@ export default function AdminClient() {
           [...draft.floors]
             .sort((a, b) => b.number - a.number)
             .map((floor) => (
-              <section key={floor.id} className="mb-4 rounded-2xl bg-white p-4 shadow">
+              <section key={`${floor.id}-${revision}`} className="mb-4 rounded-2xl bg-white p-4 shadow">
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="font-semibold text-slate-900">
                     {floor.label}
@@ -255,9 +277,10 @@ export default function AdminClient() {
                           <input
                             type="number"
                             defaultValue={home.carpetAreaSqFt ?? ""}
-                            onBlur={(e) =>
-                              updateHome(home.id, { carpetAreaSqFt: e.target.value === "" ? null : Number(e.target.value) })
-                            }
+                            onBlur={(e) => {
+                              if (e.target.value !== String(home.carpetAreaSqFt ?? ""))
+                                updateHome(home.id, { carpetAreaSqFt: e.target.value === "" ? null : Number(e.target.value) });
+                            }}
                             className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
                           />
                         </label>
@@ -287,11 +310,12 @@ export default function AdminClient() {
                           GLB mesh IDs (comma-separated)
                           <input
                             defaultValue={home.meshIds.join(", ")}
-                            onBlur={(e) =>
-                              updateHome(home.id, {
-                                meshIds: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
-                              })
-                            }
+                            onBlur={(e) => {
+                              if (e.target.value !== home.meshIds.join(", "))
+                                updateHome(home.id, {
+                                  meshIds: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                                });
+                            }}
                             className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm font-mono"
                           />
                         </label>
@@ -335,6 +359,27 @@ export default function AdminClient() {
                           />
                         </label>
                       </div>
+                      {(home.floorPlanFile || !!home.interiorFiles?.length) && (
+                        <div className="mt-3 flex flex-wrap gap-3">
+                          {home.floorPlanFile && (
+                            <UploadedImage
+                              file={home.floorPlanFile}
+                              label="Floor plan"
+                              onRemove={() => updateHome(home.id, { floorPlanFile: null })}
+                            />
+                          )}
+                          {home.interiorFiles?.map((file, i) => (
+                            <UploadedImage
+                              key={file}
+                              file={file}
+                              label={`Interior ${i + 1}`}
+                              onRemove={() =>
+                                updateHome(home.id, { interiorFiles: home.interiorFiles!.filter((f) => f !== file) })
+                              }
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                   {floor.homes.length === 0 && <p className="text-sm text-slate-400">No homes on this floor yet.</p>}
@@ -352,7 +397,7 @@ export default function AdminClient() {
               }}
               className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
             >
-              Load analytics & errors
+              Refresh
             </button>
           </div>
           {logs && (
@@ -374,5 +419,70 @@ export default function AdminClient() {
         </section>
       </div>
     </main>
+  );
+}
+
+function UploadedImage({ file, label, onRemove }: { file: string; label: string; onRemove: () => void }) {
+  return (
+    <figure className="w-24 text-xs text-slate-600">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/api/files/${file}`} alt={label} className="h-16 w-24 rounded-lg border border-slate-200 object-cover" />
+      <figcaption className="mt-1 flex justify-between">
+        {label}
+        <button onClick={onRemove} className="font-semibold text-red-700 underline" aria-label={`Remove ${label}`}>
+          Remove
+        </button>
+      </figcaption>
+    </figure>
+  );
+}
+
+function Leads({ logs }: { logs: Logs }) {
+  const leads = [
+    ...logs.reservations.map((l) => ({ ...l, kind: "Reservation" })),
+    ...logs.enquiries.map((l) => ({ ...l, kind: "Enquiry" })),
+  ].sort((a, b) => b.ts.localeCompare(a.ts));
+  return (
+    <section className="mb-6 rounded-2xl bg-white p-4 shadow">
+      <h2 className="font-semibold text-slate-900">Leads ({leads.length})</h2>
+      <p className="mt-1 text-xs text-slate-500">
+        Reservation requests and enquiries, newest first. After taking a reservation payment, set the home to
+        “reserved” below and publish.
+      </p>
+      {leads.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-500">No requests yet.</p>
+      ) : (
+        <div className="mt-3 max-h-96 overflow-auto">
+          <table className="w-full min-w-[640px] text-left text-sm text-slate-700">
+            <thead className="text-xs text-slate-500">
+              <tr>
+                {["Received", "Type", "Home", "Name", "Phone", "Email", "Reference"].map((h) => (
+                  <th key={h} className="py-1.5 pr-4 font-medium">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {leads.map((l) => (
+                <tr key={l.reference} className="border-t border-slate-100">
+                  <td className="whitespace-nowrap py-2 pr-4">
+                    {new Date(l.ts).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                  </td>
+                  <td className="py-2 pr-4">{l.kind}</td>
+                  <td className="py-2 pr-4">{l.homeCode}{l.project ? ` · ${l.project}` : ""}</td>
+                  <td className="py-2 pr-4">{l.name ?? "Not given"}</td>
+                  <td className="whitespace-nowrap py-2 pr-4">
+                    {l.phone ? <a className="underline" href={`tel:${l.phone}`}>{l.phone}</a> : "Not given"}
+                  </td>
+                  <td className="py-2 pr-4">
+                    {l.email ? <a className="underline" href={`mailto:${l.email}`}>{l.email}</a> : ""}
+                  </td>
+                  <td className="py-2 font-mono text-xs">{l.reference}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

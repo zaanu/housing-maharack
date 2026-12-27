@@ -19,6 +19,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://housing.maharack.com"),
+  openGraph: { siteName: "Maharack Heights", type: "website", locale: "en_IN" },
+  twitter: { card: "summary_large_image" },
   title: "Maharack Heights — Interactive Building Explorer",
   description:
     "Explore Maharack Heights Tower A floor by floor: slice the building, select a floor, and view individual residences.",

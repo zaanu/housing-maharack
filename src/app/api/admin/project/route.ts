@@ -28,6 +28,8 @@ type PatchOp =
         availability: Availability;
         meshIds: string[];
         internalResidentReference: string;
+        floorPlanFile: null;
+        interiorFiles: string[];
       }>;
     }
   | { op: "add-home"; floorId: string }
@@ -36,6 +38,12 @@ type PatchOp =
 const AVAILABILITIES: Availability[] = ["available", "reserved", "sold", "private"];
 const MODES: ResidentDisplayMode[] = ["fictional-demo", "approved-display-name", "hidden"];
 const LETTERS = ["a", "b", "c", "d", "e", "f", "g", "h"];
+
+function area(value: number | null): number | undefined {
+  if (value === null) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) throw new Error("Invalid area");
+  return value;
+}
 
 export async function PATCH(req: NextRequest) {
   if (!(await isAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -57,8 +65,8 @@ export async function PATCH(req: NextRequest) {
           if (typeof f.publicDisplayName === "string") hit.home.publicDisplayName = f.publicDisplayName.slice(0, 80) || undefined;
           if (typeof f.showPublicName === "boolean") hit.home.showPublicName = f.showPublicName;
           if (typeof f.configuration === "string") hit.home.configuration = f.configuration.slice(0, 40);
-          if (f.carpetAreaSqFt !== undefined) hit.home.carpetAreaSqFt = f.carpetAreaSqFt ?? undefined;
-          if (f.builtUpAreaSqFt !== undefined) hit.home.builtUpAreaSqFt = f.builtUpAreaSqFt ?? undefined;
+          if (f.carpetAreaSqFt !== undefined) hit.home.carpetAreaSqFt = area(f.carpetAreaSqFt);
+          if (f.builtUpAreaSqFt !== undefined) hit.home.builtUpAreaSqFt = area(f.builtUpAreaSqFt);
           if (typeof f.orientation === "string") hit.home.orientation = f.orientation.slice(0, 80) || undefined;
           if (f.availability) {
             if (!AVAILABILITIES.includes(f.availability)) throw new Error("Invalid availability");
@@ -67,6 +75,12 @@ export async function PATCH(req: NextRequest) {
           if (Array.isArray(f.meshIds)) hit.home.meshIds = f.meshIds.map((m) => String(m).slice(0, 120));
           if (typeof f.internalResidentReference === "string") {
             hit.home.internalResidentReference = f.internalResidentReference.slice(0, 200) || undefined;
+          }
+          // images are attached by the upload route; here they can only be removed
+          if (f.floorPlanFile === null) hit.home.floorPlanFile = undefined;
+          if (Array.isArray(f.interiorFiles)) {
+            const keep = f.interiorFiles;
+            hit.home.interiorFiles = hit.home.interiorFiles?.filter((name) => keep.includes(name));
           }
           break;
         }
@@ -88,7 +102,8 @@ export async function PATCH(req: NextRequest) {
           break;
         }
         case "add-floor": {
-          const number = Math.max(...d.floors.map((fl) => fl.number)) + 1;
+          // a penthouse is a duplex, so it also occupies the level above its number
+          const number = Math.max(...d.floors.map((fl) => fl.number + (fl.penthouse ? 1 : 0))) + 1;
           const nn = String(number).padStart(2, "0");
           d.floors.push({
             id: `floor-${nn}`,
@@ -99,6 +114,8 @@ export async function PATCH(req: NextRequest) {
           });
           break;
         }
+        default:
+          throw new Error("Unknown operation");
       }
     });
     return NextResponse.json({ ok: true, draft });

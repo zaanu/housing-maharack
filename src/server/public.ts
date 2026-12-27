@@ -1,17 +1,16 @@
 import "server-only";
 import type { PublicFloor, PublicHome, PublicProject } from "@/lib/types";
 import type { Floor, Home, ProjectState } from "./data";
-import { floorPlanPath, interiorPaths } from "./store";
 
 // Maps internal records to the public payload.
 // HARD RULE: `internalResidentReference` is never copied. Private homes also
-// lose configuration, areas, orientation and assets.
+// lose their display name, configuration, areas, orientation and assets.
 
 const LETTER_OF = (home: Home) => home.homeCode.split("-")[1]?.toUpperCase() ?? "?";
 
 function resolveLabel(home: Home, mode: ProjectState["residentDisplayMode"]): string {
   const generic = `Home ${LETTER_OF(home)}`;
-  if (mode === "hidden") return generic;
+  if (mode === "hidden" || home.availability === "private") return generic;
   // "fictional-demo": sample residence names from demo data.
   // "approved-display-name": only labels an admin has approved (showPublicName).
   return home.showPublicName && home.publicDisplayName ? home.publicDisplayName : generic;
@@ -31,8 +30,8 @@ function toPublicHome(home: Home, mode: ProjectState["residentDisplayMode"]): Pu
     orientation: isPrivate ? undefined : home.orientation,
     availability: home.availability,
     meshIds: home.meshIds,
-    hasFloorPlan: isPrivate ? false : floorPlanPath(home.id) !== null,
-    interiorImageCount: isPrivate ? 0 : interiorPaths(home.id).length,
+    floorPlanUrl: isPrivate || !home.floorPlanFile ? undefined : `/api/files/${home.floorPlanFile}`,
+    interiorUrls: isPrivate ? [] : (home.interiorFiles ?? []).map((f) => `/api/files/${f}`),
     isPrivate,
   };
 }

@@ -22,8 +22,8 @@ export type PublicHome = {
   orientation?: string;
   availability: Availability;
   meshIds: string[];
-  hasFloorPlan: boolean;
-  interiorImageCount: number;
+  floorPlanUrl?: string;
+  interiorUrls: string[];
   /** True when availability is "private" — details are withheld server-side. */
   isPrivate: boolean;
 };

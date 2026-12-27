@@ -19,6 +19,9 @@ export type Home = {
   orientation?: string;
   availability: Availability;
   meshIds: string[];
+  /** Uploaded image file names in data/uploads. */
+  floorPlanFile?: string;
+  interiorFiles?: string[];
 };
 
 export type Floor = {

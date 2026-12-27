@@ -1,6 +1,8 @@
 import "server-only";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { DATA_DIR } from "./dataDir";
 import { seedProject, type ProjectState, type Floor, type Home } from "./data";
 
 // Draft/published store persisted to data/store.json on the server's disk.
@@ -11,7 +13,6 @@ type StoreShape = {
   draft: ProjectState;
 };
 
-const DATA_DIR = path.join(process.cwd(), "data");
 const STORE_FILE = path.join(DATA_DIR, "store.json");
 export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 
@@ -21,7 +22,10 @@ function load(): StoreShape {
   if (cache) return cache;
   try {
     cache = JSON.parse(fs.readFileSync(STORE_FILE, "utf8")) as StoreShape;
-  } catch {
+  } catch (e) {
+    // Seed only when there is no store yet. An unreadable store must fail
+    // loudly: reseeding here would overwrite the admin's data.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     const seed = seedProject();
     cache = { published: seed, draft: structuredClone(seed) };
     save();
@@ -31,7 +35,10 @@ function load(): StoreShape {
 
 function save() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(STORE_FILE, JSON.stringify(cache, null, 2));
+  // write-then-rename so a crash mid-write cannot truncate the store
+  const tmp = `${STORE_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(cache, null, 2));
+  fs.renameSync(tmp, STORE_FILE);
 }
 
 export function getPublished(): ProjectState {
@@ -44,7 +51,10 @@ export function getDraft(): ProjectState {
 
 export function updateDraft(mutate: (draft: ProjectState) => void): ProjectState {
   const store = load();
-  mutate(store.draft);
+  // mutate a copy so a rejected edit leaves the draft untouched
+  const next = structuredClone(store.draft);
+  mutate(next);
+  store.draft = next;
   save();
   return store.draft;
 }
@@ -73,54 +83,53 @@ export function findHome(state: ProjectState, homeId: string): { floor: Floor; h
 
 // --- uploaded assets -------------------------------------------------------
 
-export function floorPlanPath(homeId: string): string | null {
-  const dir = path.join(UPLOADS_DIR, "floor-plans");
-  if (!fs.existsSync(dir)) return null;
-  const file = fs.readdirSync(dir).find((f) => f.startsWith(homeId + "."));
-  return file ? path.join(dir, file) : null;
+const IMAGE_EXTENSIONS = [".webp", ".png", ".jpg", ".jpeg", ".svg"];
+
+/** Writes the image under a fresh name and attaches it to the draft home. */
+export function saveUpload(kind: "floor-plan" | "interior", homeId: string, fileName: string, bytes: Buffer): ProjectState {
+  const ext = path.extname(fileName).toLowerCase();
+  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("Unsupported image type");
+  const name = `${homeId}-${kind}-${crypto.randomBytes(6).toString("hex")}${ext}`;
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  fs.writeFileSync(path.join(UPLOADS_DIR, name), bytes);
+  return updateDraft((d) => {
+    const home = findHome(d, homeId)!.home;
+    if (kind === "floor-plan") home.floorPlanFile = name;
+    else home.interiorFiles = [...(home.interiorFiles ?? []), name];
+  });
 }
 
-export function interiorPaths(homeId: string): string[] {
-  const dir = path.join(UPLOADS_DIR, "interiors", homeId);
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir)
-    .sort()
-    .map((f) => path.join(dir, f));
-}
-
-export function saveUpload(kind: "floor-plan" | "interior", homeId: string, fileName: string, bytes: Buffer): void {
-  const ext = path.extname(fileName).toLowerCase() || ".webp";
-  if (![".webp", ".png", ".jpg", ".jpeg", ".svg"].includes(ext)) {
-    throw new Error("Unsupported image type");
-  }
-  if (kind === "floor-plan") {
-    const dir = path.join(UPLOADS_DIR, "floor-plans");
-    fs.mkdirSync(dir, { recursive: true });
-    // one plan per home — remove previous extensions
-    for (const f of fs.readdirSync(dir)) {
-      if (f.startsWith(homeId + ".")) fs.unlinkSync(path.join(dir, f));
-    }
-    fs.writeFileSync(path.join(dir, homeId + ext), bytes);
-  } else {
-    const dir = path.join(UPLOADS_DIR, "interiors", homeId);
-    fs.mkdirSync(dir, { recursive: true });
-    const idx = fs.readdirSync(dir).length;
-    fs.writeFileSync(path.join(dir, String(idx).padStart(2, "0") + ext), bytes);
-  }
+/** True when a published, non-private home shows this image. */
+export function isPublishedFile(name: string): boolean {
+  return getPublished().floors.some((f) =>
+    f.homes.some(
+      (h) => h.availability !== "private" && (h.floorPlanFile === name || h.interiorFiles?.includes(name))
+    )
+  );
 }
 
 // --- logs (error monitoring + analytics) -----------------------------------
 
-export function appendLog(file: "analytics.jsonl" | "errors.jsonl" | "reservations.jsonl", entry: object): void {
+const MAX_LOG_BYTES = 5 * 1024 * 1024;
+
+type LogFile = "analytics.jsonl" | "errors.jsonl" | "reservations.jsonl" | "enquiries.jsonl";
+
+export function appendLog(file: LogFile, entry: object): void {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  const target = path.join(DATA_DIR, file);
+  // Anyone can post to the error and analytics logs, so cap them (one old file
+  // is kept). Reservations and enquiries are never rotated.
+  if (file === "errors.jsonl" || file === "analytics.jsonl") {
+    const size = fs.statSync(target, { throwIfNoEntry: false })?.size ?? 0;
+    if (size > MAX_LOG_BYTES) fs.renameSync(target, `${target}.1`);
+  }
   fs.appendFileSync(
-    path.join(DATA_DIR, file),
+    target,
     JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n"
   );
 }
 
-export function readLogTail(file: "analytics.jsonl" | "errors.jsonl" | "reservations.jsonl", n = 500): object[] {
+export function readLogTail(file: LogFile, n = 500): object[] {
   const p = path.join(DATA_DIR, file);
   if (!fs.existsSync(p)) return [];
   return fs

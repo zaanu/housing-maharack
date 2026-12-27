@@ -1,9 +1,9 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
+import { DATA_DIR } from "./dataDir";
 import { seedVastuProject, type VastuProjectState, type VastuFloor, type VastuHome } from "./vastuData";
 
-const DATA_DIR = path.join(process.cwd(), "data");
 const STORE_FILE = path.join(DATA_DIR, "vastu-store.json");
 
 let cache: VastuProjectState | null = null;
