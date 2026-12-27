@@ -525,4 +525,9 @@ export class Tower {
     const h = new pc.Vec3((W + 0.6) / 2, f.height / 2, (D + 0.6) / 2);
     return new pc.BoundingBox(c, h);
   }
+
+  slabAABB(f: FloorEntry): pc.BoundingBox {
+    const c = new pc.Vec3(0, f.fader.baseY + f.fader.lift + TOWER.slabThickness / 2, 0);
+    return new pc.BoundingBox(c, new pc.Vec3((W + 0.6) / 2, TOWER.slabThickness / 2, (D + 0.6) / 2));
+  }
 }

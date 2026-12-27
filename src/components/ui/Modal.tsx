@@ -14,6 +14,8 @@ export default function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  /** Selecting text and releasing outside the dialog must not close it. */
+  const pressedBackdrop = useRef(false);
 
   // layout effect: its cleanup runs before the node is removed, so close()
   // can still hand focus back to the button that opened the dialog
@@ -31,8 +33,11 @@ export default function Modal({
         e.preventDefault();
         onClose();
       }}
+      onPointerDown={(e) => {
+        pressedBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (pressedBackdrop.current && e.target === e.currentTarget) onClose();
       }}
       className="pointer-events-auto m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl backdrop:bg-slate-900/50 backdrop:backdrop-blur-sm"
     >

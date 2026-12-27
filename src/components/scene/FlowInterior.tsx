@@ -8,6 +8,9 @@ import { Html } from "@react-three/drei";
 import type { PublicHome } from "@/lib/types";
 import { roomSize, type Layout, type Room } from "@/lib/rooms";
 
+/** A press that travels further than this is an orbit drag, not a click. */
+export const DRAG_PX = 8;
+
 // ── Palette ───────────────────────────────────────────────────────────────────
 const SAND     = "#F2E6D5";  // warm sand wall
 const CREAM    = "#F8F0E3";  // slightly lighter
@@ -407,7 +410,7 @@ export default function FlowInterior({
 
   return (
     <group
-      onClick={(e) => { e.stopPropagation(); onSelect(); }}
+      onClick={(e) => { e.stopPropagation(); if (e.delta <= DRAG_PX) onSelect(); }}
       onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; onHoverChange(true); }}
       onPointerOut={() => { document.body.style.cursor = "auto"; onHoverChange(false); }}
     >

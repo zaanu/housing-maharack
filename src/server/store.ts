@@ -26,6 +26,7 @@ function load(): StoreShape {
     // Seed only when there is no store yet. An unreadable store must fail
     // loudly: reseeding here would overwrite the admin's data.
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    console.warn(`No store in ${DATA_DIR}: starting from the sample project`);
     const seed = seedProject();
     cache = { published: seed, draft: structuredClone(seed) };
     save();
@@ -83,21 +84,19 @@ export function findHome(state: ProjectState, homeId: string): { floor: Floor; h
 
 // --- uploaded assets -------------------------------------------------------
 
-const IMAGE_EXTENSIONS = [".webp", ".png", ".jpg", ".jpeg", ".svg"];
-
-/** Writes the image under a fresh name and attaches it to the draft home. */
-/** Checks the leading bytes, so a renamed file cannot become a broken image. */
-function looksLikeImage(ext: string, bytes: Buffer): boolean {
-  if (ext === ".svg") return bytes.toString("utf8", 0, 4096).includes("<svg");
-  if (ext === ".png") return bytes.toString("latin1", 1, 4) === "PNG";
-  if (ext === ".webp") return bytes.toString("latin1", 8, 12) === "WEBP";
-  return bytes[0] === 0xff && bytes[1] === 0xd8; // jpeg
+/** File type by content, so a wrongly named picture still works and a renamed file cannot pose as one. */
+function imageExtension(bytes: Buffer): string | null {
+  if (bytes.toString("latin1", 1, 4) === "PNG") return ".png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return ".jpg";
+  if (bytes.toString("latin1", 8, 12) === "WEBP") return ".webp";
+  if (bytes.toString("utf8", 0, 4096).includes("<svg")) return ".svg";
+  return null;
 }
 
-export function saveUpload(kind: "floor-plan" | "interior", homeId: string, fileName: string, bytes: Buffer): ProjectState {
-  const ext = path.extname(fileName).toLowerCase();
-  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("Unsupported image type");
-  if (!looksLikeImage(ext, bytes)) throw new Error("This file is not a valid image");
+/** Writes the image under a fresh name and attaches it to the draft home. */
+export function saveUpload(kind: "floor-plan" | "interior", homeId: string, bytes: Buffer): ProjectState {
+  const ext = imageExtension(bytes);
+  if (!ext) throw new Error("Use a JPG, PNG, WebP or SVG image");
   const name = `${homeId}-${kind}-${crypto.randomBytes(6).toString("hex")}${ext}`;
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   fs.writeFileSync(path.join(UPLOADS_DIR, name), bytes);

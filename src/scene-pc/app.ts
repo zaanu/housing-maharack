@@ -129,6 +129,7 @@ export class SceneApp {
 
     // shared amenity tooltip
     self.hoverLabel = self.labels.add("", 1, { minScale: 1 });
+    self.hoverLabel.el.style.zIndex = "1"; // above the home names
     self.hoverLabel.setVisible(false);
 
     // main loop
@@ -268,17 +269,23 @@ export class SceneApp {
       }
     }
     // then whole floors (skip faded-away floors)
-    const floorHit = pickAABBs(
-      ray,
-      tower.floors
-        .filter((f) => f.fader.mode === "normal" || f.fader.mode === "context")
-        .map((f) => ({ item: f, aabb: tower.floorAABB(f) }))
-    );
+    const floorHit = this.pickFloor(ray, tower);
     if (floorHit) {
-      cb.onSelectFloor(floorHit.item.data);
+      // a tap on the open floor's corridor is a near miss, not a choice of the floor below
+      if (floorHit.item !== open) cb.onSelectFloor(floorHit.item.data);
       return;
     }
     cb.onClearSelection();
+  }
+
+  /** Nearest visible floor; the open one counts only by its slab, so its homes stay reachable. */
+  private pickFloor(ray: pc.Ray, tower: Tower) {
+    return pickAABBs(
+      ray,
+      tower.floors
+        .filter((f) => ["normal", "context", "open"].includes(f.fader.mode))
+        .map((f) => ({ item: f, aabb: f.fader.mode === "open" ? tower.slabAABB(f) : tower.floorAABB(f) }))
+    );
   }
 
   private handleHover(e: PointerEvent) {
@@ -288,17 +295,13 @@ export class SceneApp {
     const site = this.site;
     if (!tower || !site) return;
     // cursor feedback over floors
-    const floorHit = pickAABBs(
-      ray,
-      tower.floors
-        .filter((f) => f.fader.mode === "normal" || f.fader.mode === "context")
-        .map((f) => ({ item: f, aabb: tower.floorAABB(f) }))
-    );
+    const floorHit = this.pickFloor(ray, tower);
     // rooms of the open floor, then amenities; either only when nothing is in front
     const rooms = tower.floors.find((f) => f.fader.mode === "open")?.interior?.rooms ?? [];
     const hit = pickAABBs(ray, [...rooms, ...site.zones].map((z) => ({ item: z, aabb: z.aabb })));
     const zone = hit && (!floorHit || hit.distance < floorHit.distance) ? hit.item : null;
-    this.canvas.style.cursor = floorHit || zone ? "pointer" : "default";
+    const clickable = zone || (floorHit && floorHit.item.fader.mode !== "open");
+    this.canvas.style.cursor = clickable ? "pointer" : "default";
     if (!zone) {
       this.hideHover();
     } else if (this.hoveredZone !== zone.id) {
@@ -341,8 +344,9 @@ export class SceneApp {
   private insets(homeOpen: boolean): Insets {
     const { clientWidth: w, clientHeight: h } = this.canvas;
     // below 768 px the home panel is a bottom sheet, above it a right-hand card
-    if (w < 768) return { left: 80, right: 14, top: 150, bottom: homeOpen ? h * 0.5 : 170 };
-    return { left: 104, right: homeOpen ? 384 : 40, top: h < 500 ? 16 : 120, bottom: 84 };
+    const short = h < 500; // a phone held sideways
+    if (w < 768) return { left: 80, right: 14, top: short ? 16 : 150, bottom: homeOpen ? h * 0.5 : short ? 84 : 170 };
+    return { left: 104, right: homeOpen ? 384 : 40, top: short ? 16 : 120, bottom: 84 };
   }
 
   private isPortrait(): boolean {

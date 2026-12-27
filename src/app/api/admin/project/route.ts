@@ -94,16 +94,16 @@ export async function PATCH(req: NextRequest) {
           const floor = d.floors.find((fl) => fl.id === body.floorId);
           if (!floor) throw new Error("Floor not found");
           if (floor.homes.length >= maxHomes(floor)) throw new Error("Floor is full");
-          const nn = String(floor.number).padStart(2, "0");
+          const nn = floor.penthouse ? "ph" : String(floor.number).padStart(2, "0");
           const letter = LETTERS[floor.homes.length];
           floor.homes.push({
             id: `home-${nn}-${letter}`,
             floorId: floor.id,
-            homeCode: `${nn}-${letter.toUpperCase()}`,
+            homeCode: `${nn}-${letter}`.toUpperCase(),
             showPublicName: false,
             configuration: "2 BHK",
             availability: "available",
-            meshIds: [`tower-a__floor-${nn}__home-${letter}`],
+            meshIds: [`tower-a__${floor.penthouse ? "penthouse" : `floor-${nn}`}__home-${letter}`],
           });
           break;
         }

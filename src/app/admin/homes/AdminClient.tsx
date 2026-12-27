@@ -4,7 +4,7 @@
 // (server env). This page is the only place internal records are visible,
 // and only after authentication.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { maxHomes } from "@/lib/layout";
 import type { Availability, ResidentDisplayMode } from "@/lib/types";
 
@@ -75,9 +75,11 @@ export default function AdminClient() {
     refresh();
   }, [refresh]);
 
-  const flash = (msg: string) => {
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const flash = (msg: string, ms = 2500) => {
     setStatus(msg);
-    setTimeout(() => setStatus(""), 2500);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setStatus(""), ms);
   };
 
   /** Sends a change and reports the outcome; resolves to true when it worked. */
@@ -90,13 +92,23 @@ export default function AdminClient() {
       flash(done);
       return true;
     } catch (e) {
-      flash(`Not saved: ${e instanceof TypeError ? "no connection" : (e as Error).message}`);
+      const reason = e instanceof TypeError ? "no connection" : (e as Error).message;
+      flash(`Not saved: ${reason}`, 8000);
       return false;
     }
   };
 
+  /** The latest field save. Clicking Publish also leaves the field being edited, so both start together. */
+  const lastSave = useRef(Promise.resolve(true));
   const patch = (body: object) =>
-    send("/api/admin/project", { method: "PATCH", body: JSON.stringify(body) }, "Saved to draft");
+    (lastSave.current = send("/api/admin/project", { method: "PATCH", body: JSON.stringify(body) }, "Saved to draft"));
+
+  const publish = async () => {
+    const saved = await lastSave.current;
+    lastSave.current = Promise.resolve(true);
+    if (saved) await send("/api/admin/publish", { method: "POST" }, "Published");
+    else flash("Not published: your last change was not saved. Correct it, or press Publish again to go live without it.", 8000);
+  };
 
   const updateHome = (homeId: string, fields: object) => patch({ op: "update-home", homeId, fields });
 
@@ -189,7 +201,7 @@ export default function AdminClient() {
               Preview draft ↗
             </a>
             <button
-              onClick={() => send("/api/admin/publish", { method: "POST" }, "Published")}
+              onClick={publish}
               className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-600"
             >
               Publish

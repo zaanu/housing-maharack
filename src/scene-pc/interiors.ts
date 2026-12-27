@@ -32,8 +32,9 @@ export function clearInteriorCache() {
 }
 
 function bedroomsOf(home: PublicHome): number {
-  const n = home.configuration ? parseInt(home.configuration, 10) : NaN;
-  return Number.isFinite(n) ? Math.min(n, 4) : 2;
+  if (/studio/i.test(home.configuration ?? "")) return 1;
+  const n = parseInt(home.configuration ?? "", 10);
+  return Number.isFinite(n) ? Math.max(1, Math.min(n, 4)) : 2;
 }
 
 export function buildFloorInterior(

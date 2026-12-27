@@ -149,6 +149,7 @@ pm2 restart housing-maharack
 - `/var/www/housing-maharack-data/ecosystem.config.js` sets `ADMIN_PASSWORD` and
   `DATA_DIR=/var/www/housing-maharack-data/data`. **Keep `DATA_DIR` outside the
   app folder**: every build recreates `.next/standalone`, and anything stored in
-  it is lost.
+  it is lost. After editing this file run `pm2 delete housing-maharack`, `pm2 start`
+  on it and `pm2 save`: a plain restart keeps the old environment.
 - nginx vhost `/etc/nginx/sites-available/housing.maharack.com` proxies to it, limits request sizes and rates; TLS via Let's Encrypt (auto-renew).
 - DNS: `housing.maharack.com` → A record `68.183.84.5` (Cloudflare).

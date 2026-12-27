@@ -23,10 +23,13 @@ export function fitView(
 ): { eye: V3; target: V3; dist: number } {
   const tanV = Math.tan((fov * Math.PI) / 360);
   const tanH = (tanV * width) / height;
-  const left = ((2 * inset.left) / width - 1) * tanH;
-  const right = (1 - (2 * inset.right) / width) * tanH;
-  const bottom = ((2 * inset.bottom) / height - 1) * tanV;
-  const top = (1 - (2 * inset.top) / height) * tanV;
+  // always keep 30% of each side free, or a tiny screen would push the camera out to infinity
+  const kx = Math.min(1, (0.7 * width) / (inset.left + inset.right));
+  const ky = Math.min(1, (0.7 * height) / (inset.top + inset.bottom));
+  const left = ((2 * kx * inset.left) / width - 1) * tanH;
+  const right = (1 - (2 * kx * inset.right) / width) * tanH;
+  const bottom = ((2 * ky * inset.bottom) / height - 1) * tanV;
+  const top = (1 - (2 * ky * inset.top) / height) * tanV;
 
   const [sy, cy] = [Math.sin((yaw * Math.PI) / 180), Math.cos((yaw * Math.PI) / 180)];
   const [sp, cp] = [Math.sin((pitch * Math.PI) / 180), Math.cos((pitch * Math.PI) / 180)];

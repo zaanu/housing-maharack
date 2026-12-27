@@ -309,7 +309,7 @@ export default function VastuExperience() {
 
       {/* 2D fallback: the tower, floor and unit buttons drive the same selection */}
       {sceneError && project && (
-        <div className="absolute inset-x-0 bottom-16 top-[300px] overflow-y-auto pl-[124px] pr-3 md:top-[140px] md:pr-[290px]">
+        <div className="absolute inset-x-0 bottom-16 top-[300px] overflow-y-auto pl-[124px] pr-3 max-md:landscape:top-[170px] max-md:landscape:pr-[285px] md:top-[170px] md:pr-[290px] min-[56rem]:top-[140px]">
           <div className="mx-auto max-w-2xl">
             <p className="mb-3 rounded-xl bg-amber-50 px-4 py-2 text-xs text-amber-900">
               3D view is unavailable on this device.{" "}
@@ -355,13 +355,13 @@ export default function VastuExperience() {
             </h1>
           </div>
           {project?.tagline && (
-            <p className={`max-w-[300px] text-[11px] text-slate-500 ${selectedBuilding ? "hidden md:block" : ""}`}>
+            <p className={`max-w-[300px] text-[11px] text-slate-500 ${selectedBuilding ? "hidden min-[56rem]:block" : ""}`}>
               {project.tagline}
             </p>
           )}
           {/* building selector pills */}
           {project && (
-            <div className={`mt-1 ${selectedBuilding ? "hidden md:block" : ""}`}>
+            <div className={`mt-1 ${selectedBuilding ? "hidden min-[56rem]:block" : ""}`}>
               <BuildingPills
                 buildings={project.buildings}
                 selected={selectedBuildingId}
@@ -379,7 +379,7 @@ export default function VastuExperience() {
 
       {/* ── Left sidebar — floor selector (appears when a building is selected) ── */}
       {selectedBuilding && (
-        <div className="pointer-events-auto absolute bottom-4 left-3 top-[72px] z-10 md:top-[120px] flex w-[100px] flex-col gap-2 overflow-hidden">
+        <div className="pointer-events-auto absolute bottom-4 left-3 top-[72px] z-10 min-[56rem]:top-[120px] flex w-[100px] flex-col gap-2 overflow-hidden">
           <div className="rounded-2xl bg-white/90 p-2 shadow backdrop-blur">
             <div className="mb-1.5 text-[9px] font-bold uppercase tracking-widest text-slate-400">Floors</div>
             <FloorStrip
@@ -393,7 +393,7 @@ export default function VastuExperience() {
 
       {/* ── Right sidebar — building info + floor homes panel ── */}
       {selectedBuilding && !selectedHome && (
-        <div className="pointer-events-auto absolute right-3 top-[72px] z-10 flex w-[260px] flex-col gap-3">
+        <div className="pointer-events-auto absolute right-3 top-[72px] z-10 flex w-[min(260px,calc(100vw-136px))] flex-col gap-3">
           <div className="rounded-2xl bg-white/92 p-3 shadow backdrop-blur">
             <BuildingHeader building={selectedBuilding} />
           </div>

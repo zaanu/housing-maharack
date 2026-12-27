@@ -17,7 +17,7 @@ import {
 } from "@/lib/vastuLayout";
 import { AVAILABILITY_COLOR } from "@/lib/layout";
 import { vastuLayout } from "@/lib/rooms";
-import FlowInterior from "./FlowInterior";
+import FlowInterior, { DRAG_PX } from "./FlowInterior";
 
 type FloorMode = "normal" | "context" | "open" | "above";
 
@@ -189,7 +189,7 @@ function FloorBlock({
         scale={[taper, 1, taper]}
         castShadow receiveShadow
         raycast={mode === "above" ? NOOP_RAYCAST : MESH_RAYCAST}
-        onClick={(e) => { e.stopPropagation(); onSelectFloor(f); }}
+        onClick={(e) => { e.stopPropagation(); if (e.delta <= DRAG_PX) onSelectFloor(f); }}
         onPointerOver={() => (document.body.style.cursor = "pointer")}
         onPointerOut={() => (document.body.style.cursor = "auto")}
       >
@@ -204,7 +204,7 @@ function FloorBlock({
             position={[0, VASTU_TOWER.slabThickness + bodyH / 2, 0]}
             scale={[taper, 1, taper]}
             raycast={mode === "above" ? NOOP_RAYCAST : MESH_RAYCAST}
-            onClick={(e) => { e.stopPropagation(); onSelectFloor(f); }}
+            onClick={(e) => { e.stopPropagation(); if (e.delta <= DRAG_PX) onSelectFloor(f); }}
             onPointerOver={() => (document.body.style.cursor = "pointer")}
             onPointerOut={() => (document.body.style.cursor = "auto")}
           >

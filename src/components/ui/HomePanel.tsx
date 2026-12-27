@@ -34,6 +34,8 @@ export default function HomePanel({
   /** Homes reserved during this visit; the listing itself changes only once the sales desk confirms. */
   const [requested, setRequested] = useState<string[]>([]);
   const panelRef = useRef<HTMLElement>(null);
+  /** Counts opened dialogs, so a slow reply cannot confirm a request made in a later one. */
+  const dialogId = useRef(0);
   const homeId = home?.id;
   const noun = tower?.towerType === "commercial" ? "unit" : "home";
   /** Unambiguous name for the forms: unit names repeat in every tower. */
@@ -54,6 +56,7 @@ export default function HomePanel({
 
   const open = (kind: Exclude<ModalKind, null>) => {
     if (!home) return;
+    dialogId.current++;
     setModal(kind);
     track({
       type:
@@ -72,6 +75,7 @@ export default function HomePanel({
 
   const submitLead = async (endpoint: "/api/reserve" | "/api/enquiry", contact: Contact): Promise<string | null> => {
     if (!home) return null;
+    const sentFrom = dialogId.current;
     if (endpoint === "/api/reserve") {
       track({ type: "reserve-submitted", floorId: home.floorId, homeId: home.id });
     }
@@ -82,7 +86,7 @@ export default function HomePanel({
       });
       const data = await res.json();
       if (!res.ok) return data.error ?? "Could not send your request. Please try again.";
-      setReference(data.reference);
+      if (dialogId.current === sentFrom) setReference(data.reference);
       if (endpoint === "/api/reserve") setRequested((ids) => [...ids, home.id]);
       return null;
     } catch {

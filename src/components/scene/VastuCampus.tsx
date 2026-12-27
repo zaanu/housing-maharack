@@ -219,7 +219,7 @@ function TowerLabel({
         }`}
       >
         {building.towerName}
-        <span className={`ml-1.5 hidden text-[9px] font-normal sm:inline ${isSelected ? "text-amber-300" : "text-slate-500"}`}>
+        <span className={`ml-1.5 hidden text-[9px] font-normal [@media(min-width:640px)_and_(min-height:500px)]:inline ${isSelected ? "text-amber-300" : "text-slate-500"}`}>
           {building.vastuElement}
         </span>
       </button>
@@ -244,6 +244,7 @@ function viewOf(
   { width, height }: { width: number; height: number }
 ): LookAt {
   const phone = width < 768;
+  const sideways = phone && width > height;
   const look = (points: [number, number, number][], yaw: number, pitch: number, inset: Insets): LookAt => {
     const { eye, target } = fitView(points, { yaw, pitch, fov: FOV, width, height, inset });
     return [...eye, ...target];
@@ -251,9 +252,11 @@ function viewOf(
 
   if (!building) {
     // the towers' name labels are wider than their roofs, hence the side margins
-    return look(CAMPUS, 48, 18, phone ? { left: 34, right: 34, top: 180, bottom: 70 } : { left: 40, right: 40, top: 130, bottom: 30 });
+    return look(CAMPUS, 48, 18, phone && !sideways ? { left: 34, right: 34, top: 180, bottom: 70 } : { left: 40, right: 40, top: width < 896 ? 170 : 130, bottom: 30 });
   }
 
+  // floor list on the left; the tower panel is on the right, or on top of a portrait phone
+  const beside: Insets = { left: 112, right: 285, top: 75, bottom: 30 };
   const [bx, , bz] = VASTU_POSITIONS[building.buildingId];
   if (!floor) {
     // from the south on the tower's outer side, so no other tower is in the way
@@ -261,7 +264,7 @@ function viewOf(
       corners(bx, bz, ...FOOTPRINT, 0, TOWER_H),
       Math.sign(bx) * 37,
       9,
-      phone ? { left: 112, right: 12, top: 190, bottom: 60 } : { left: 100, right: 280, top: 130, bottom: 30 }
+      sideways ? beside : phone ? { left: 112, right: 12, top: 190, bottom: 60 } : { left: 100, right: 280, top: 130, bottom: 30 }
     );
   }
 
@@ -274,7 +277,7 @@ function viewOf(
       corners(bx, bz, VASTU_TOWER.width, VASTU_TOWER.depth, y, y + 1),
       portrait ? 80 : 42,
       portrait ? 62 : 50,
-      phone ? { left: 112, right: 12, top: Math.min(360, height * 0.45), bottom: 60 } : { left: 100, right: 290, top: 130, bottom: 40 }
+      sideways ? beside : phone ? { left: 112, right: 12, top: Math.min(360, height * 0.45), bottom: 60 } : { left: 100, right: 290, top: 130, bottom: 40 }
     );
   }
   const r = floor.split ? vastuHalfRect(index) : vastuUnitRect(index);
@@ -330,6 +333,7 @@ function VastuCameraRig({
 
     c.minDistance = selectedBuilding ? 8 : 20;
     c.setLookAt(...viewOf(selectedBuilding, selectedFloor, selectedHomeId, size), true);
+    c.normalizeRotations(); // take the short way round after a long idle spin
   }, [selectedBuilding, selectedFloor, selectedHomeId, size]);
 
   useFrame((_, delta) => {
