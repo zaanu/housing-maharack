@@ -1,7 +1,7 @@
 "use client";
 
 import type { PublicFloor, PublicHome } from "@/lib/types";
-import { unitRect, penthouseRect, AVAILABILITY_COLOR } from "@/lib/layout";
+import { unitRect, penthouseRect, AVAILABILITY_COLOR, AVAILABILITY_LABEL } from "@/lib/layout";
 
 // 2D floor plan used by the WebGL fallback and the "View Floor Plan" modal.
 // Mirrors the 3D quadrant layout (scene metre × 10 = SVG unit).
@@ -15,25 +15,37 @@ export default function FloorPlanSVG({
   selectedHomeId?: string | null;
   onSelect?: (home: PublicHome) => void;
 }) {
+  const split = floor.penthouse || floor.split;
   return (
-    <svg viewBox="0 0 176 116" className="h-auto w-full" role="img" aria-label={`${floor.label} plan`}>
+    <svg viewBox="0 0 176 116" className="h-auto w-full" role={onSelect ? "group" : "img"} aria-label={`${floor.label} plan`}>
       <rect x="4" y="4" width="168" height="108" rx="4" fill="#f5f2ea" stroke="#94a3b8" strokeWidth="1.5" />
       {/* corridor: cross for regular floors, central core for the penthouse */}
       <rect x="80" y="6" width="16" height="104" fill="#e4ded0" />
-      {!floor.penthouse && <rect x="6" y="47" width="164" height="22" fill="#e4ded0" />}
-      <text x="88" y="60.5" textAnchor="middle" fontSize="5" fill="#64748b" letterSpacing="1.5" writingMode={floor.penthouse ? "tb" : undefined}>
-        {floor.penthouse ? "CORE" : "CORRIDOR"}
+      {!split && <rect x="6" y="47" width="164" height="22" fill="#e4ded0" />}
+      <text x="88" y="60.5" textAnchor="middle" fontSize="5" fill="#64748b" letterSpacing="1.5" writingMode={split ? "tb" : undefined}>
+        {split ? "CORE" : "CORRIDOR"}
       </text>
       {floor.homes.map((home, i) => {
-        const r = floor.penthouse ? penthouseRect(i) : unitRect(i);
+        const r = split ? penthouseRect(i) : unitRect(i);
         const x = 88 + (r.x - r.w / 2) * 10;
         const y = 58 + (r.z - r.d / 2) * 10;
         const selected = home.id === selectedHomeId;
         return (
           <g
             key={home.id}
-            onClick={() => onSelect?.(home)}
-            className={onSelect ? "cursor-pointer" : undefined}
+            {...(onSelect && {
+              role: "button",
+              tabIndex: 0,
+              "aria-pressed": selected,
+              "aria-label": `${home.homeCode} ${home.label}, ${AVAILABILITY_LABEL[home.availability]}`,
+              className: "cursor-pointer",
+              onClick: () => onSelect(home),
+              onKeyDown: (e: React.KeyboardEvent) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                onSelect(home);
+              },
+            })}
           >
             <rect
               x={x + 2}
@@ -48,7 +60,7 @@ export default function FloorPlanSVG({
             />
             <text
               x={x + r.w * 5}
-              y={y + r.d * 5 - 1}
+              y={y + r.d * 5 - 4}
               textAnchor="middle"
               fontSize="6.5"
               fontWeight="600"
@@ -56,8 +68,11 @@ export default function FloorPlanSVG({
             >
               {home.homeCode}
             </text>
-            <text x={x + r.w * 5} y={y + r.d * 5 + 7} textAnchor="middle" fontSize="4.6" fill="#1e293b">
+            <text x={x + r.w * 5} y={y + r.d * 5 + 3} textAnchor="middle" fontSize="4.6" fill="#1e293b">
               {home.label}
+            </text>
+            <text x={x + r.w * 5} y={y + r.d * 5 + 10} textAnchor="middle" fontSize="4.2" fontWeight="600" fill="#1e293b">
+              {AVAILABILITY_LABEL[home.availability]}
             </text>
           </g>
         );

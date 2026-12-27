@@ -82,7 +82,7 @@ export class LightingRig {
       m.emissiveIntensity = intensity;
       m.opacity = 0.5;
       m.opacityMap = glow;
-      m.blendType = pc.BLEND_ADDITIVE;
+      m.blendType = pc.BLEND_ADDITIVEALPHA;
       m.depthWrite = false;
       m.useFog = false;
       m.cull = pc.CULLFACE_NONE;

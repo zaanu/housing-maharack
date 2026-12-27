@@ -114,10 +114,10 @@ export function makeMaterial(store: TextureStore, opts: MatOpts = {}): pc.Standa
   }
   if (opts.opacity !== undefined && opts.opacity < 1) {
     m.opacity = opts.opacity;
-    m.blendType = opts.additive ? pc.BLEND_ADDITIVE : pc.BLEND_NORMAL;
+    m.blendType = opts.additive ? pc.BLEND_ADDITIVEALPHA : pc.BLEND_NORMAL;
     m.depthWrite = opts.depthWrite ?? false;
   } else if (opts.blend) {
-    m.blendType = opts.additive ? pc.BLEND_ADDITIVE : pc.BLEND_NORMAL;
+    m.blendType = opts.additive ? pc.BLEND_ADDITIVEALPHA : pc.BLEND_NORMAL;
     m.depthWrite = opts.depthWrite ?? true;
   }
   if (opts.emissive) {

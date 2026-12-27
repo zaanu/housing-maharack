@@ -16,7 +16,8 @@ import {
   SKY_GARDEN_FLOORS,
 } from "@/lib/vastuLayout";
 import { AVAILABILITY_COLOR } from "@/lib/layout";
-import FlowInterior, { FlowPenthouseInterior } from "./FlowInterior";
+import { vastuLayout } from "@/lib/rooms";
+import FlowInterior from "./FlowInterior";
 
 type FloorMode = "normal" | "context" | "open" | "above";
 
@@ -37,14 +38,9 @@ const TARGETS: Record<FloorMode, { glass: number; structure: number; lift: numbe
   above:   { glass: 0,    structure: 0,    lift: 1.2 },
 };
 
-function bedroomsOf(h: PublicHome): number {
-  const n = parseInt(h.configuration ?? "2", 10);
-  return Number.isFinite(n) ? Math.min(n, 4) : 2;
-}
-
 function HomeLabel({ home, y, selected }: { home: PublicHome; y: number; selected: boolean }) {
   return (
-    <Html position={[0, y, 0]} center distanceFactor={16} zIndexRange={[20, 0]}>
+    <Html position={[0, y, 0]} center zIndexRange={[20, 0]}>
       <div
         className={`pointer-events-none select-none whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium shadow-md backdrop-blur ${
           selected ? "bg-[#2A2420] text-white" : "bg-white/90 text-slate-700"
@@ -56,17 +52,21 @@ function HomeLabel({ home, y, selected }: { home: PublicHome; y: number; selecte
   );
 }
 
-// A standard (4-unit) floor home
-function VastuUnitHome({
-  home, index, selected, onSelect,
+function VastuUnit({
+  home, index, floor, commercial, selected, onSelect,
 }: {
-  home: PublicHome; index: number; selected: boolean; onSelect: (h: PublicHome) => void;
+  home: PublicHome;
+  index: number;
+  floor: PublicFloor;
+  commercial: boolean;
+  selected: boolean;
+  onSelect: (h: PublicHome) => void;
 }) {
   const [hovered, setHovered] = useState(false);
-  const rect = vastuUnitRect(index);
+  const half = !!floor.split;
+  const rect = half ? vastuHalfRect(index) : vastuUnitRect(index);
   const rim = AVAILABILITY_COLOR[home.availability] ?? "#cbd5e1";
-  const sx: 1 | -1 = rect.x < 0 ? 1 : -1;
-  const sz: 1 | -1 = rect.z > 0 ? 1 : -1;
+  const layout = vastuLayout(home.configuration ?? "", { commercial, penthouse: !!floor.penthouse, half });
 
   return (
     <group position={[rect.x, VASTU_TOWER.slabThickness, rect.z]}>
@@ -75,57 +75,20 @@ function VastuUnitHome({
         <meshStandardMaterial color={rim} emissive={rim}
           emissiveIntensity={selected ? 0.7 : hovered ? 0.4 : 0.1} />
       </mesh>
-      <mesh position={[0, 0.055, 0]} receiveShadow>
-        <boxGeometry args={[rect.w - 0.32, 0.03, rect.d - 0.32]} />
-        <meshStandardMaterial color="#E0CBAA" roughness={0.9} />
-      </mesh>
       <group position={[0, 0.07, 0]}>
         <FlowInterior
-          bedrooms={bedroomsOf(home)} sx={sx} sz={sz}
+          home={home}
+          layout={layout}
+          sx={rect.x < 0 ? 1 : -1}
+          sz={rect.z < 0 ? -1 : 1}
           onSelect={() => onSelect(home)}
           onHoverChange={setHovered}
         />
       </group>
-      <HomeLabel home={home} y={VASTU_TOWER.floorHeight * 0.9} selected={selected} />
+      <HomeLabel home={home} y={VASTU_TOWER.floorHeight * 1.2} selected={selected} />
     </group>
   );
 }
-
-// A signature/crown (2-unit) floor home — wider
-function VastuHalfHome({
-  home, index, selected, onSelect,
-}: {
-  home: PublicHome; index: number; selected: boolean; onSelect: (h: PublicHome) => void;
-}) {
-  const [hovered, setHovered] = useState(false);
-  const rect = vastuHalfRect(index);
-  const rim = AVAILABILITY_COLOR[home.availability] ?? "#cbd5e1";
-  const sx: 1 | -1 = rect.x < 0 ? 1 : -1;
-
-  return (
-    <group position={[rect.x, VASTU_TOWER.slabThickness, rect.z]}>
-      <mesh position={[0, 0.02, 0]}>
-        <boxGeometry args={[rect.w - 0.14, 0.05, rect.d - 0.14]} />
-        <meshStandardMaterial color={rim} emissive={rim}
-          emissiveIntensity={selected ? 0.7 : hovered ? 0.4 : 0.1} />
-      </mesh>
-      <mesh position={[0, 0.055, 0]} receiveShadow>
-        <boxGeometry args={[rect.w - 0.32, 0.03, rect.d - 0.32]} />
-        <meshStandardMaterial color="#E0CBAA" roughness={0.9} />
-      </mesh>
-      <group position={[0, 0.07, 0]}>
-        {floor?.penthouse
-          ? <FlowPenthouseInterior sx={sx} onSelect={() => onSelect(home)} onHoverChange={setHovered} />
-          : <FlowInterior bedrooms={4} sx={sx} sz={1} onSelect={() => onSelect(home)} onHoverChange={setHovered} />
-        }
-      </group>
-      <HomeLabel home={home} y={VASTU_TOWER.floorHeight * 0.9} selected={selected} />
-    </group>
-  );
-}
-
-// Reference to outer floor for penthouse detection — injected via FloorBlock
-let floor: PublicFloor | undefined;
 
 // Sky garden terrace plants (Marina One green heart)
 function SkyGardenAccents({ floorH }: { floorH: number }) {
@@ -171,20 +134,19 @@ function SkyGardenAccents({ floorH }: { floorH: number }) {
 
 function FloorBlock({
   f,
+  commercial,
   selectedFloorNumber,
   selectedHomeId,
   onSelectFloor,
   onSelectHome,
 }: {
   f: PublicFloor;
+  commercial: boolean;
   selectedFloorNumber: number | null;
   selectedHomeId: string | null;
   onSelectFloor: (f: PublicFloor) => void;
   onSelectHome: (h: PublicHome) => void;
 }) {
-  // inject for VastuHalfHome
-  floor = f;
-
   const groupRef = useRef<THREE.Group>(null);
   const glassMat = useRef<THREE.MeshStandardMaterial>(null);
   const structureMat = useRef<THREE.MeshStandardMaterial>(null);
@@ -218,9 +180,6 @@ function FloorBlock({
     for (const x of xs) for (const z of zs) out.push([x, z]);
     return out;
   }, []);
-
-  // 2 homes for signature/crown zones, 4 for others
-  const useHalfLayout = f.homes.length <= 2;
 
   return (
     <group ref={groupRef} position={[0, baseY, 0]}>
@@ -285,21 +244,13 @@ function FloorBlock({
             <planeGeometry args={[VASTU_TOWER.width, VASTU_TOWER.depth]} />
             <meshStandardMaterial color="#E0CBAA" roughness={0.88} />
           </mesh>
-          {f.homes.map((home, i) =>
-            useHalfLayout ? (
-              <VastuHalfHome
-                key={home.id} home={home} index={i}
-                selected={home.id === selectedHomeId}
-                onSelect={onSelectHome}
-              />
-            ) : (
-              <VastuUnitHome
-                key={home.id} home={home} index={i}
-                selected={home.id === selectedHomeId}
-                onSelect={onSelectHome}
-              />
-            )
-          )}
+          {f.homes.map((home, i) => (
+            <VastuUnit
+              key={home.id} home={home} index={i} floor={f} commercial={commercial}
+              selected={home.id === selectedHomeId}
+              onSelect={onSelectHome}
+            />
+          ))}
         </group>
       )}
     </group>
@@ -351,12 +302,14 @@ function VastuRoof({ baseFloorNumber, sliced }: { baseFloorNumber: number; slice
 
 export default function VastuTower({
   floors,
+  commercial,
   selectedFloorNumber,
   selectedHomeId,
   onSelectFloor,
   onSelectHome,
 }: {
   floors: PublicFloor[];
+  commercial: boolean;
   selectedFloorNumber: number | null;
   selectedHomeId: string | null;
   onSelectFloor: (f: PublicFloor) => void;
@@ -378,7 +331,7 @@ export default function VastuTower({
 
       {floors.map((f) => (
         <FloorBlock
-          key={f.id} f={f}
+          key={f.id} f={f} commercial={commercial}
           selectedFloorNumber={selectedFloorNumber}
           selectedHomeId={selectedHomeId}
           onSelectFloor={onSelectFloor}

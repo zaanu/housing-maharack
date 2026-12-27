@@ -11,7 +11,8 @@ export function findPublicHome(homeId: unknown) {
   if (hit) return { ...hit, project: heights.projectName };
   const vastu = getVastuProject();
   const vastuHit = findVastuHome(vastu, homeId);
-  return vastuHit ? { ...vastuHit, project: vastu.projectName } : null;
+  // unit codes repeat in every tower, so the tower is part of the project name
+  return vastuHit ? { ...vastuHit, project: `${vastu.projectName}, ${vastuHit.building.towerName}` } : null;
 }
 
 export function newReference(): string {

@@ -4,13 +4,14 @@
 // NE = Ishan (residential), SE = Agni (commercial),
 // SW = Nairutya (residential), NW = Vayu (commercial).
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { CameraControls, Html } from "@react-three/drei";
 import type CameraControlsImpl from "camera-controls";
 import * as THREE from "three";
 import type { PublicFloor, PublicHome } from "@/lib/types";
 import type { VastuBuilding } from "@/lib/vastuTypes";
+import { corners, fitView, type Insets } from "@/lib/fit";
 import { VASTU_POSITIONS, vastuFloorY, vastuHalfRect, vastuUnitRect, VASTU_TOWER } from "@/lib/vastuLayout";
 import VastuTower from "./VastuTower";
 
@@ -89,8 +90,8 @@ function Brahmasthan() {
         [-R + 1, 0, 0, "W", "#8A7060"],
         [R - 1, 0, 0, "E", "#8A7060"],
       ] as Array<[number, number, number, string, string]>).map(([x, y, z, label, color]) => (
-        <Html key={label} position={[x, y + 0.3, z]} center distanceFactor={20}>
-          <div className="pointer-events-none select-none text-[10px] font-bold uppercase tracking-widest"
+        <Html key={label} position={[x, y + 0.3, z]} center zIndexRange={[5, 0]}>
+          <div className="pointer-events-none select-none text-xs font-bold uppercase tracking-widest"
                style={{ color }}>{label}</div>
         </Html>
       ))}
@@ -218,7 +219,7 @@ function TowerLabel({
         }`}
       >
         {building.towerName}
-        <span className={`ml-1.5 text-[9px] font-normal ${isSelected ? "text-amber-300" : "text-slate-500"}`}>
+        <span className={`ml-1.5 hidden text-[9px] font-normal sm:inline ${isSelected ? "text-amber-300" : "text-slate-500"}`}>
           {building.vastuElement}
         </span>
       </button>
@@ -226,10 +227,63 @@ function TowerLabel({
   );
 }
 
-/** Aerial pose (eye + target) that keeps all four 80-unit towers in frame. */
-function overview(aspect: number): [number, number, number, number, number, number] {
-  const k = aspect < 0.9 ? 1.5 : 1;
-  return [118 * k, 84 * k, 104 * k, 0, 34, 0];
+// ── Framing ──────────────────────────────────────────────────────────────────
+
+const FOV = 45;
+const TOWER_H = vastuFloorY(66) + 1.5;
+const FOOTPRINT = [VASTU_TOWER.width + 3, VASTU_TOWER.depth + 3] as const;
+const CAMPUS = Object.values(VASTU_POSITIONS).flatMap(([x, , z]) => corners(x, z, ...FOOTPRINT, 0, TOWER_H));
+
+type LookAt = [number, number, number, number, number, number];
+
+/** Eye and target that show the current selection in the area the panels leave free. */
+function viewOf(
+  building: VastuBuilding | null,
+  floor: PublicFloor | null,
+  homeId: string | null,
+  { width, height }: { width: number; height: number }
+): LookAt {
+  const phone = width < 768;
+  const look = (points: [number, number, number][], yaw: number, pitch: number, inset: Insets): LookAt => {
+    const { eye, target } = fitView(points, { yaw, pitch, fov: FOV, width, height, inset });
+    return [...eye, ...target];
+  };
+
+  if (!building) {
+    // the towers' name labels are wider than their roofs, hence the side margins
+    return look(CAMPUS, 48, 18, phone ? { left: 34, right: 34, top: 180, bottom: 70 } : { left: 40, right: 40, top: 130, bottom: 30 });
+  }
+
+  const [bx, , bz] = VASTU_POSITIONS[building.buildingId];
+  if (!floor) {
+    // from the south on the tower's outer side, so no other tower is in the way
+    return look(
+      corners(bx, bz, ...FOOTPRINT, 0, TOWER_H),
+      Math.sign(bx) * 37,
+      9,
+      phone ? { left: 112, right: 12, top: 190, bottom: 60 } : { left: 100, right: 280, top: 130, bottom: 30 }
+    );
+  }
+
+  const y = vastuFloorY(floor.number);
+  const portrait = height > width * 1.1;
+  const index = floor.homes.findIndex((h) => h.id === homeId);
+  if (index < 0) {
+    // on portrait screens the long side of the slab runs up the screen
+    return look(
+      corners(bx, bz, VASTU_TOWER.width, VASTU_TOWER.depth, y, y + 1),
+      portrait ? 80 : 42,
+      portrait ? 62 : 50,
+      phone ? { left: 112, right: 12, top: Math.min(360, height * 0.45), bottom: 60 } : { left: 100, right: 290, top: 130, bottom: 40 }
+    );
+  }
+  const r = floor.split ? vastuHalfRect(index) : vastuUnitRect(index);
+  return look(
+    corners(bx + r.x, bz + r.z, r.w, r.d, y, y + 1),
+    (Math.atan2(r.x, r.z || 6) * 180) / Math.PI,
+    portrait ? 52 : 42,
+    phone ? { left: 112, right: 12, top: 80, bottom: height * 0.5 } : { left: 100, right: 384, top: 130, bottom: 60 }
+  );
 }
 
 // ── Camera rig ────────────────────────────────────────────────────────────────
@@ -244,20 +298,25 @@ function VastuCameraRig({
   selectedHomeId: string | null;
 }) {
   const controls = useRef<CameraControlsImpl | null>(null);
+  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const interacted = useRef(false);
   const intro = useRef(true);
-  const aspect = useThree((s) => s.viewport.aspect);
-  const zoomOut = aspect < 0.9 ? 1.6 : 1;
+  const size = useThree((s) => s.size);
 
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
     const onStart = () => { interacted.current = true; intro.current = false; };
     c.addEventListener("controlstart", onStart);
+    if (reducedMotion) {
+      c.smoothTime = 0;
+      c.setLookAt(...viewOf(null, null, null, size), false);
+      return () => c.removeEventListener("controlstart", onStart);
+    }
     // opening sweep: high aerial view of the full campus
     c.setLookAt(2, 5, 80, 0, 18, 0, false);
     const t = setTimeout(() => {
-      if (intro.current && c) c.setLookAt(...overview(aspect), true);
+      if (intro.current && c) c.setLookAt(...viewOf(null, null, null, size), true);
       intro.current = false;
     }, 2200);
     return () => { clearTimeout(t); c.removeEventListener("controlstart", onStart); };
@@ -269,73 +328,19 @@ function VastuCameraRig({
     if (!c) return;
     intro.current = false;
 
-    if (!selectedBuilding) {
-      // show all 4 towers
-      c.minDistance = 20;
-      if (!intro.current) c.setLookAt(...overview(aspect), true);
-      return;
-    }
-
-    const [bx, , bz] = VASTU_POSITIONS[selectedBuilding.buildingId];
-    c.minDistance = 8;
-
-    if (!selectedFloor) {
-      // zoom to selected tower exterior
-      const dist = 50 * zoomOut;
-      c.setLookAt(bx + dist * 0.55, 35 * zoomOut, bz + dist * 0.55, bx, 22, bz, true);
-      return;
-    }
-
-    const n = selectedFloor.number;
-    const pent = !!selectedFloor.penthouse;
-    const idx = selectedFloor && selectedHomeId
-      ? selectedFloor.homes.findIndex((h) => h.id === selectedHomeId)
-      : -1;
-    const focus = idx >= 0
-      ? pent ? vastuHalfRect(idx) : vastuUnitRect(idx)
-      : null;
-    const y = vastuFloorY(n);
-
-    if (pent && focus) {
-      c.setLookAt(
-        bx + focus.x * 0.85 + (focus.x < 0 ? -1.5 : 1.5),
-        y + 3.2, bz + 12,
-        bx + focus.x * 0.85, y + 1.2, bz + 0.6,
-        true
-      );
-    } else if (focus) {
-      c.setLookAt(
-        bx + focus.x + (focus.x < 0 ? -3.5 : 3.5) * zoomOut,
-        y + 5 * zoomOut,
-        bz + focus.z + (focus.z < 0 ? -4.8 : 4.8) * zoomOut,
-        bx + focus.x, y + 0.3, bz + focus.z,
-        true
-      );
-    } else {
-      // top-down floor view
-      c.setLookAt(
-        bx + 11 * zoomOut, y + 13 * zoomOut, bz + 11 * zoomOut,
-        bx, y + 0.2, bz,
-        true
-      );
-    }
-  }, [
-    selectedBuilding?.buildingId,
-    selectedFloor?.number,
-    selectedHomeId,
-    zoomOut,
-    aspect,
-  ]);
+    c.minDistance = selectedBuilding ? 8 : 20;
+    c.setLookAt(...viewOf(selectedBuilding, selectedFloor, selectedHomeId, size), true);
+  }, [selectedBuilding, selectedFloor, selectedHomeId, size]);
 
   useFrame((_, delta) => {
-    if (!interacted.current && !selectedBuilding && controls.current) {
+    if (!reducedMotion && !interacted.current && !selectedBuilding && controls.current) {
       controls.current.azimuthAngle += delta * 0.04;
     }
   });
 
   return (
     <CameraControls ref={controls} makeDefault
-      minDistance={8} maxDistance={320}
+      minDistance={8} maxDistance={400}
       dollySpeed={0.35} maxPolarAngle={Math.PI / 2 - 0.04} smoothTime={0.5}
     />
   );
@@ -370,13 +375,13 @@ export default function VastuCampus({
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ position: [75, 55, 70], fov: 45, near: 1, far: 600 }}
+      camera={{ position: [75, 55, 70], fov: FOV, near: 1, far: 800 }}
       onCreated={onReady}
       onPointerMissed={onClearSelection}
       className="touch-none"
     >
       <color attach="background" args={["#dfeaf2"]} />
-      <fog attach="fog" args={["#dfeaf2", 260, 480]} />
+      <fog attach="fog" args={["#dfeaf2", 480, 900]} />
       <hemisphereLight args={["#d0e5f5", "#e8ddc8", 0.85]} />
       <ambientLight intensity={0.18} color="#ffe8c8" />
       <directionalLight
@@ -387,6 +392,7 @@ export default function VastuCampus({
         shadow-mapSize={[2048, 2048]}
         shadow-radius={8}
         shadow-bias={-0.0002}
+        shadow-normalBias={0.15}
         shadow-camera-left={-90}
         shadow-camera-right={90}
         shadow-camera-top={90}
@@ -406,16 +412,19 @@ export default function VastuCampus({
           <group key={building.buildingId} position={pos}>
             <VastuTower
               floors={building.floors}
+              commercial={building.towerType === "commercial"}
               selectedFloorNumber={isActive ? (selectedFloor?.number ?? null) : null}
               selectedHomeId={isActive ? selectedHomeId : null}
-              onSelectFloor={onSelectFloor}
+              onSelectFloor={(f) => (isActive ? onSelectFloor(f) : onSelectBuilding(building.buildingId))}
               onSelectHome={onSelectHome}
             />
-            <TowerLabel
-              building={building}
-              isSelected={isActive}
-              onClick={() => onSelectBuilding(building.buildingId)}
-            />
+            {!(isActive && selectedFloor) && (
+              <TowerLabel
+                building={building}
+                isSelected={isActive}
+                onClick={() => onSelectBuilding(building.buildingId)}
+              />
+            )}
           </group>
         );
       })}

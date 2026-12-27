@@ -33,6 +33,9 @@ export function penthouseRect(letterIndex: number): UnitRect {
   return { x: (i === 0 ? -1 : 1) * 4.4, z: 0, w: 7.2, d: 8.4 };
 }
 
+/** Homes a floor has room for: four quadrants, or two duplexes. */
+export const maxHomes = (floor: { penthouse?: boolean }) => (floor.penthouse ? 2 : 4);
+
 export function floorY(floorNumber: number): number {
   return TOWER.podiumHeight + (floorNumber - 1) * TOWER.floorHeight;
 }

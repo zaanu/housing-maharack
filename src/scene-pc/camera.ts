@@ -4,7 +4,9 @@
 // camera out of the ground and away from degenerate poses.
 
 import * as pc from "playcanvas";
-import { damp } from "./builder";
+import { corners, fitView, type Insets } from "@/lib/fit";
+import { TOWER, type UnitRect } from "@/lib/layout";
+import { damp, type V3 } from "./builder";
 
 export type Pose = { tx: number; ty: number; tz: number; yaw: number; pitch: number; dist: number };
 
@@ -16,7 +18,8 @@ export const PRESETS: Record<string, Pose> = {
   tower: { tx: 0, ty: 7.5, tz: 0, yaw: 65, pitch: 12, dist: 34 },
 };
 
-const INTRO_START: Pose = { tx: 0, ty: 4.5, tz: 8, yaw: 183, pitch: 3, dist: 29 };
+// outside the main gate (z 26), looking in
+const INTRO_START: Pose = { tx: 0, ty: 4.5, tz: 8, yaw: 3, pitch: 3, dist: 29 };
 
 export class OrbitCamera {
   entity: pc.Entity;
@@ -35,6 +38,7 @@ export class OrbitCamera {
   private lastPinch = 0;
   private el: HTMLElement;
   private smoothing = 4.2;
+  private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   constructor(private app: pc.AppBase, canvas: HTMLCanvasElement) {
     this.el = canvas;
@@ -48,11 +52,12 @@ export class OrbitCamera {
     app.root.addChild(this.entity);
     this.applyPose(this.cur);
     this.bind();
+    if (this.reducedMotion) {
+      this.flyTo(this.presetPose("aerial"));
+      return;
+    }
     // cinematic opening: street level at the gate, then rise to the aerial view
-    this.introTimer = setTimeout(() => {
-      if (!this.interacted) this.flyTo(this.presetPose("aerial"));
-      this.introTimer = null;
-    }, 2300);
+    this.introTimer = setTimeout(() => this.flyTo(this.presetPose("aerial")), 2300);
   }
 
   get camera(): pc.CameraComponent {
@@ -77,7 +82,12 @@ export class OrbitCamera {
     el.removeEventListener("pointercancel", this.onUp);
     el.removeEventListener("wheel", this.onWheel);
     el.removeEventListener("contextmenu", this.onCtx);
+    this.cancelIntro();
+  }
+
+  private cancelIntro() {
     if (this.introTimer) clearTimeout(this.introTimer);
+    this.introTimer = null;
   }
 
   private markInteracted() {
@@ -85,6 +95,7 @@ export class OrbitCamera {
       this.interacted = true;
       this.onInteract?.();
     }
+    this.cancelIntro();
     this.idleSpin = false;
   }
 
@@ -128,7 +139,11 @@ export class OrbitCamera {
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     this.markInteracted();
-    this.zoomBy(Math.exp(Math.sign(e.deltaY) * 0.16));
+    // proportional to the scroll distance: a mouse notch (100 px) is 16 %, a
+    // trackpad's stream of tiny deltas adds up smoothly; pinches arrive as
+    // ctrl+wheel with much smaller deltas
+    const px = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 33 : e.deltaY;
+    this.zoomBy(Math.exp(pc.math.clamp(px * (e.ctrlKey ? 0.01 : 0.0016), -0.16, 0.16)));
   };
 
   private orbit(dx: number, dy: number) {
@@ -142,8 +157,8 @@ export class OrbitCamera {
     const rx = Math.cos(yawRad);
     const rz = -Math.sin(yawRad);
     // screen-right and screen-forward (projected onto the ground)
-    this.goal.tx += (-dx * rx + dy * -rz) * scale;
-    this.goal.tz += (-dx * rz + dy * rx) * scale;
+    this.goal.tx += (-dx * rx + dy * rz) * scale;
+    this.goal.tz += (-dx * rz - dy * rx) * scale;
     const r = Math.hypot(this.goal.tx, this.goal.tz);
     if (r > 42) {
       this.goal.tx *= 42 / r;
@@ -162,13 +177,14 @@ export class OrbitCamera {
   }
 
   flyTo(pose: Pose, instant = false) {
+    this.cancelIntro();
     // unwrap yaw so the flight takes the short way around
     let yaw = pose.yaw;
     while (yaw - this.cur.yaw > 180) yaw -= 360;
     while (yaw - this.cur.yaw < -180) yaw += 360;
     this.goal = { ...pose, yaw };
     this.idleSpin = false;
-    if (instant) {
+    if (instant || this.reducedMotion) {
       this.cur = { ...pose, yaw };
       this.applyPose(this.cur);
     }
@@ -184,10 +200,6 @@ export class OrbitCamera {
   preset(name: keyof typeof PRESETS) {
     this.markInteracted();
     this.flyTo(this.presetPose(name));
-  }
-
-  reset() {
-    this.preset("aerial");
   }
 
   resumeIdle() {
@@ -216,22 +228,26 @@ export class OrbitCamera {
     this.entity.lookAt(p.tx, p.ty, p.tz);
   }
 
-  /** Pose helpers for slice-view framing (ported from the R3F camera rig). */
-  poseForFloor(y: number, portrait: boolean): Pose {
-    const f = portrait ? 1.55 : 1;
-    return { tx: 0, ty: y + 0.2, tz: 0, yaw: 42, pitch: 52, dist: 17.5 * f };
+  private fit(points: V3[], yaw: number, pitch: number, inset: Insets): Pose {
+    const { clientWidth: width, clientHeight: height } = this.el;
+    const { target, dist } = fitView(points, { yaw, pitch, fov: this.camera.fov, width, height, inset });
+    return { tx: target[0], ty: target[1], tz: target[2], yaw, pitch, dist };
   }
 
-  poseForHome(x: number, z: number, y: number, portrait: boolean): Pose {
-    const f = portrait ? 1.5 : 1;
-    const yaw = (Math.atan2(x === 0 ? 0.01 : x, z === 0 ? 0.01 : z) * 180) / Math.PI;
-    return { tx: x, ty: y + 0.25, tz: z, yaw, pitch: 38, dist: 7.6 * f };
+  poseForFloor(y: number, portrait: boolean, inset: Insets): Pose {
+    // on portrait screens the long side of the slab runs up the screen
+    const box = corners(0, 0, TOWER.width + 0.6, TOWER.depth + 0.6, y, y + 0.7);
+    return portrait ? this.fit(box, 80, 62, inset) : this.fit(box, 42, 52, inset);
   }
 
-  poseForPenthouse(x: number | null, y: number, portrait: boolean): Pose {
-    const f = portrait ? 2.0 : 1;
-    if (x === null) return { tx: 0, ty: y + 1.15, tz: 0, yaw: 14, pitch: 16, dist: 17 * f };
-    return { tx: x * 0.85, ty: y + 1.05, tz: 0.4, yaw: x < 0 ? -8 : 8, pitch: 13, dist: 11.5 * f };
+  poseForHome(rect: UnitRect, y: number, portrait: boolean, inset: Insets): Pose {
+    const yaw = (Math.atan2(rect.x, rect.z) * 180) / Math.PI;
+    return this.fit(corners(rect.x, rect.z, rect.w, rect.d, y, y + 0.7), yaw, portrait ? 50 : 38, inset);
+  }
+
+  poseForPenthouse(rect: UnitRect | null, y: number, inset: Insets): Pose {
+    if (!rect) return this.fit(corners(0, 0, TOWER.width, TOWER.depth, y, y + 2.3), 14, 20, inset);
+    return this.fit(corners(rect.x, rect.z, rect.w, rect.d, y, y + 2.2), rect.x < 0 ? -10 : 10, 18, inset);
   }
 
   worldPos(): pc.Vec3 {

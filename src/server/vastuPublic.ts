@@ -30,6 +30,7 @@ function toPublicFloor(floor: VastuFloor): PublicFloor {
     label: floor.label,
     featured: floor.featured,
     penthouse: floor.penthouse,
+    split: floor.homes.length <= 2,
     homes: floor.homes.map(toPublicHome),
   };
 }

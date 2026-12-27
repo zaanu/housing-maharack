@@ -5,7 +5,8 @@
 
 import { useState } from "react";
 import { Html } from "@react-three/drei";
-import type { RoomHover } from "./Interior";
+import type { PublicHome } from "@/lib/types";
+import { roomSize, type Layout, type Room } from "@/lib/rooms";
 
 // ── Palette ───────────────────────────────────────────────────────────────────
 const SAND     = "#F2E6D5";  // warm sand wall
@@ -27,14 +28,8 @@ const SHELF_W  = "#EDE8E0";  // floating shelf
 const POT_W    = "#D8D0C4";  // pot/planter
 
 type V3 = [number, number, number];
-
-const FT_PER_UNIT = 6;
-function ftDim(su: number): string {
-  const ft = su * FT_PER_UNIT;
-  const whole = Math.floor(ft);
-  const inches = Math.round((ft - whole) * 12);
-  return inches === 0 ? `${whole}'0"` : `${whole}'${inches}"`;
-}
+/** Maps the canonical layout into the unit's own corner of the floor. */
+type Mirror = (x: number, y: number, z: number) => V3;
 
 function B({ p, s, c, glow = 0, rough = 0.85, metal = 0 }: {
   p: V3; s: V3; c: string; glow?: number; rough?: number; metal?: number;
@@ -59,42 +54,17 @@ function Cyl({ p, r, h, c, rough = 0.7 }: { p: V3; r: number; h: number; c: stri
   );
 }
 
-function RoomZone({
-  zone, M, onSelect, onHover,
-}: {
-  zone: { name: string; x: number; z: number; w: number; d: number; tipY?: number };
-  M: (x: number, y: number, z: number) => V3;
-  onSelect: () => void;
-  onHover: (r: RoomHover | null) => void;
-}) {
-  const { name, x, z, w, d, tipY = 0.6 } = zone;
-  const c = M(x, 0, z);
+/** Invisible volume that makes a room hoverable and clickable. */
+function RoomZone({ room, M, onHover }: { room: Room; M: Mirror; onHover: (r: Room | null) => void }) {
   return (
     <mesh
-      position={[c[0], tipY / 2 + 0.02, c[2]]}
-      onClick={(e) => { e.stopPropagation(); onSelect(); }}
-      onPointerOver={(e) => {
-        e.stopPropagation();
-        document.body.style.cursor = "pointer";
-        onHover({ name, dims: `${ftDim(w)} × ${ftDim(d)}`, x: c[0], z: c[2], tipY: tipY + 0.42 });
-      }}
-      onPointerOut={() => { document.body.style.cursor = "auto"; onHover(null); }}
+      position={M(room.x, 0.3, room.z)}
+      onPointerOver={() => onHover(room)}
+      onPointerOut={() => onHover(null)}
     >
-      <boxGeometry args={[w, tipY, d]} />
+      <boxGeometry args={[room.w, 0.6, room.d]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} />
     </mesh>
-  );
-}
-
-function RoomTip({ hover }: { hover: RoomHover | null }) {
-  if (!hover) return null;
-  return (
-    <Html position={[hover.x, hover.tipY, hover.z]} center distanceFactor={9} zIndexRange={[40, 0]}>
-      <div className="pointer-events-none select-none whitespace-nowrap rounded-lg bg-[#2A2420]/90 px-2.5 py-1 text-center shadow-lg backdrop-blur">
-        <p className="text-[11px] font-semibold leading-tight text-white">{hover.name}</p>
-        <p className="text-[9.5px] leading-tight text-amber-200">{hover.dims}</p>
-      </div>
-    </Html>
   );
 }
 
@@ -135,14 +105,14 @@ function OliveTree({ p }: { p: V3 }) {
 }
 
 // ── Organic curved sofa (U-shaped approximation) ──────────────────────────────
-function OrganicSofa({ cx, cz, w, d, sx }: { cx: number; cz: number; w: number; d: number; sx: 1 | -1 }) {
+function OrganicSofa({ cx, cz, w, d, sz }: { cx: number; cz: number; w: number; d: number; sz: 1 | -1 }) {
   const bh = 0.23; // back height
   const sh = 0.14; // seat height
   const aw = 0.1;  // arm width
   return (
     <group position={[cx, 0, cz]}>
       {/* back */}
-      <B p={[0, sh + bh / 2, (-d / 2 + aw) * sx]} s={[w - aw * 2, bh, aw * 1.2]} c={ORGANIC} />
+      <B p={[0, sh + bh / 2, (-d / 2 + aw) * sz]} s={[w - aw * 2, bh, aw * 1.2]} c={ORGANIC} />
       {/* seat */}
       <B p={[0, sh / 2, 0]} s={[w - aw * 2, sh, d - aw]} c={ORGANIC} rough={0.9} />
       {/* left arm */}
@@ -201,33 +171,25 @@ function Pendant({ p }: { p: V3 }) {
 }
 
 // ── Large window with sheer curtain ──────────────────────────────────────────
-function CurtainWindow({ cx, cz, w, h, sx }: { cx: number; cz: number; w: number; h: number; sx: 1 | -1 }) {
+function CurtainWindow({ cx, cz, w, h, sz }: { cx: number; cz: number; w: number; h: number; sz: 1 | -1 }) {
   const frameD = 0.04;
   return (
     <group position={[cx, h / 2, cz]}>
       {/* glass pane */}
       <B p={[0, 0, 0]} s={[w, h, frameD]} c={GLASS_W} rough={0.05} metal={0.1} />
       {/* thin frame */}
-      <B p={[0, 0, -frameD / 2 * sx]} s={[w + 0.04, h + 0.04, 0.025]} c={SAND} />
+      <B p={[0, 0, -frameD / 2 * sz]} s={[w + 0.04, h + 0.04, 0.025]} c={SAND} />
       {/* centre mullion */}
-      <B p={[0, 0, -frameD * sx]} s={[0.03, h, 0.03]} c={SAND} />
+      <B p={[0, 0, -frameD * sz]} s={[0.03, h, 0.03]} c={SAND} />
       {/* sheer curtains (partially pulled) */}
-      <B p={[-w * 0.4, -h * 0.05, -frameD * 1.2 * sx]} s={[w * 0.16, h * 0.9, 0.02]} c={CURTAIN} rough={1} />
-      <B p={[w * 0.42, -h * 0.06, -frameD * 1.2 * sx]} s={[w * 0.12, h * 0.88, 0.02]} c={CURTAIN} rough={1} />
+      <B p={[-w * 0.4, -h * 0.05, -frameD * 1.2 * sz]} s={[w * 0.16, h * 0.9, 0.02]} c={CURTAIN} rough={1} />
+      <B p={[w * 0.42, -h * 0.06, -frameD * 1.2 * sz]} s={[w * 0.12, h * 0.88, 0.02]} c={CURTAIN} rough={1} />
     </group>
   );
 }
 
 // ── flow.life kitchen ────────────────────────────────────────────────────────
-function FlowKitchen({
-  M, w, d,
-}: {
-  M: (x: number, y: number, z: number) => V3;
-  w: number;
-  d: number;
-}) {
-  const kx = 0;
-  const kz = -d * 0.35;
+function FlowKitchen({ M, x: kx, z: kz, w }: { M: Mirror; x: number; z: number; w: number }) {
   const ctrH = 0.25; // counter height
   const cabH = 0.35;
   const ctrD = 0.32;
@@ -242,7 +204,7 @@ function FlowKitchen({
       <B p={pos(0, ctrH + 0.015, 0)} s={[w * 0.72, 0.03, ctrD + 0.02]} c={COUNTER} rough={0.5} />
       {/* cabinet doors (horizontal pushes) */}
       {[-0.28, 0, 0.28].map((ox, i) => (
-        <B key={i} p={pos(ox * (w * 0.7 / 0.56), ctrH * 0.5, ctrD / 2 + 0.005)} s={[w * 0.22, ctrH * 0.82, 0.02]} c={KIT_CAB} rough={0.6} />
+        <B key={i} p={pos((ox / 0.28) * w * 0.235, ctrH * 0.5, ctrD / 2 + 0.005)} s={[w * 0.22, ctrH * 0.82, 0.02]} c={KIT_CAB} rough={0.6} />
       ))}
       {/* upper cabinets */}
       <B p={pos(0, ctrH + 0.18 + cabH / 2, -ctrD * 0.05)} s={[w * 0.68, cabH, ctrD * 0.7]} c={KIT_CAB} rough={0.7} />
@@ -269,193 +231,222 @@ function FlowKitchen({
   );
 }
 
+// ── Furniture by room ────────────────────────────────────────────────────────
+
+function Chair({ p }: { p: V3 }) {
+  return <B p={[p[0], p[1] + 0.09, p[2]]} s={[0.24, 0.18, 0.24]} c={BLACK} rough={0.7} />;
+}
+
+function Table({ M, x, z, w, d }: { M: Mirror; x: number; z: number; w: number; d: number }) {
+  const seats = Math.max(1, Math.round(w / 0.6));
+  return (
+    <group>
+      <B p={M(x, 0.2, z)} s={[w, 0.05, d]} c={TABLE_W} rough={0.5} />
+      <B p={M(x, 0.09, z)} s={[w * 0.3, 0.18, d * 0.3]} c={WD_DARK} />
+      {Array.from({ length: seats }, (_, i) => x + ((i + 0.5) / seats - 0.5) * w).flatMap((cx) =>
+        [-1, 1].map((k) => <Chair key={`${cx}${k}`} p={M(cx, 0, z + k * (d / 2 + 0.2))} />)
+      )}
+    </group>
+  );
+}
+
+function Desk({ M, x, z }: { M: Mirror; x: number; z: number }) {
+  return (
+    <group>
+      <B p={M(x, 0.2, z)} s={[1.1, 0.04, 0.5]} c={WD_DARK} rough={0.6} />
+      <B p={M(x, 0.1, z)} s={[1, 0.18, 0.06]} c={WD_DARK} />
+      <B p={M(x, 0.33, z - 0.12)} s={[0.42, 0.22, 0.03]} c={BLACK} rough={0.3} />
+      <Chair p={M(x, 0, z + 0.42)} />
+    </group>
+  );
+}
+
+function BedSet({ M, x, z, w, d, head }: { M: Mirror; x: number; z: number; w: number; d: number; head: 1 | -1 }) {
+  return (
+    <group>
+      <B p={M(x, 0.08, z)} s={[w, 0.16, d]} c={WD_DARK} />
+      <B p={M(x, 0.18, z)} s={[w - 0.08, 0.08, d - 0.08]} c={ORGANIC} />
+      <B p={M(x, 0.24, z + head * (d / 2 - 0.22))} s={[w - 0.25, 0.06, 0.28]} c="#F0ECE4" />
+      <B p={M(x, 0.235, z - head * d * 0.14)} s={[w - 0.04, 0.03, d * 0.6]} c={CREAM} />
+      <B p={M(x + w / 2 + 0.2, 0.1, z + head * (d / 2 - 0.2))} s={[0.24, 0.2, 0.24]} c={WD_DARK} rough={0.7} />
+    </group>
+  );
+}
+
+function Furniture({ room, M, sz }: { room: Room; M: Mirror; sz: 1 | -1 }) {
+  const { name, x, z, w, d } = room;
+  const back = z - d / 2;
+  const at = (fx: number, fz: number, y = 0) => M(x + fx * w, y, z + fz * d);
+
+  if (/Bed|Suite|Studio/.test(name)) {
+    const head = z > 0 ? 1 : -1;
+    const bw = Math.min(1.5, w * 0.55);
+    const bd = Math.min(1.8, d * 0.72);
+    const studio = name === "Studio Room";
+    return (
+      <group>
+        <BedSet M={M} x={studio ? x - w * 0.3 : x} z={z + head * (d / 2 - bd / 2 - 0.15)} w={bw} d={bd} head={head} />
+        {studio && <Lounge M={M} x={x + w * 0.2} z={z} w={w * 0.4} d={d} sz={sz} />}
+      </group>
+    );
+  }
+  if (/Living|Lounge/.test(name)) {
+    return (
+      <group>
+        <Lounge M={M} x={x} z={z} w={Math.min(w * 0.7, 5)} d={d} sz={sz} />
+        <OliveTree p={at(-0.42, 0.3)} />
+        {w > 6 && <OliveTree p={at(0.42, 0.3)} />}
+      </group>
+    );
+  }
+  if (/Kitchen|Pantry|Bar/.test(name)) {
+    return (
+      <group>
+        <FlowKitchen M={M} x={x} z={back + 0.26} w={w * 1.2} />
+        {d > 2.4 && <Table M={M} x={x} z={z + d * 0.15} w={w * 0.45} d={0.5} />}
+      </group>
+    );
+  }
+  if (/Dining|Meeting/.test(name)) return <Table M={M} x={x} z={z} w={w * 0.55} d={Math.min(0.9, d * 0.35)} />;
+  if (/Bath|Washroom/.test(name)) {
+    return (
+      <group>
+        <B p={at(-0.22, -0.1, 0.12)} s={[w * 0.34, 0.24, Math.min(1.4, d * 0.65)]} c="#F4F6F6" rough={0.3} />
+        <B p={at(0.28, -0.25, 0.14)} s={[w * 0.24, 0.28, 0.5]} c={COUNTER} rough={0.4} />
+        <B p={at(0.28, 0.15, 0.09)} s={[0.26, 0.18, 0.36]} c="#F4F6F6" rough={0.3} />
+      </group>
+    );
+  }
+  if (name === "Open Workspace") {
+    return (
+      <group>
+        {[-0.33, 0, 0.33].flatMap((fx) => [-0.22, 0.25].map((fz) => <Desk key={`${fx}${fz}`} M={M} x={x + fx * w} z={z + fz * d} />))}
+      </group>
+    );
+  }
+  if (/Cabin|Office|Study/.test(name)) {
+    return (
+      <group>
+        <Desk M={M} x={x} z={z} />
+        <LedShelf p={at(0, -0.44, 0.5)} w={w * 0.6} />
+      </group>
+    );
+  }
+  if (name === "Reception") {
+    return (
+      <group>
+        <B p={at(0, -0.15, 0.2)} s={[w * 0.5, 0.4, 0.4]} c={KIT_CAB} rough={0.6} />
+        <B p={at(0, -0.15, 0.41)} s={[w * 0.54, 0.03, 0.46]} c={COUNTER} rough={0.4} />
+        <OliveTree p={at(0.38, -0.3)} />
+      </group>
+    );
+  }
+  if (name === "Shop Floor") {
+    return (
+      <group>
+        {[-0.28, 0, 0.28].flatMap((fx) =>
+          [-0.2, 0.15].map((fz) => (
+            <group key={`${fx}${fz}`}>
+              <B p={at(fx, fz, 0.14)} s={[1.5, 0.28, 0.9]} c={TABLE_W} rough={0.5} />
+              <B p={at(fx, fz, 0.34)} s={[1, 0.12, 0.5]} c={WD_DARK} />
+            </group>
+          ))
+        )}
+        <OliveTree p={at(-0.44, 0.42)} />
+        <OliveTree p={at(0.44, 0.42)} />
+      </group>
+    );
+  }
+  if (name === "Sky Terrace") {
+    return (
+      <group>
+        <OliveTree p={at(-0.38, -0.32)} />
+        <OliveTree p={at(0.38, -0.32)} />
+        <Table M={M} x={x} z={z} w={1.2} d={0.7} />
+      </group>
+    );
+  }
+  // stock and dressing rooms
+  return <B p={M(x, 0.3, back + 0.25)} s={[w * 0.8, 0.6, 0.35]} c={KIT_CAB} rough={0.7} />;
+}
+
+function Lounge({ M, x, z, w, d, sz }: { M: Mirror; x: number; z: number; w: number; d: number; sz: 1 | -1 }) {
+  const [cx, , cz] = M(x, 0, z);
+  return (
+    <group>
+      <OrganicSofa cx={cx} cz={cz} w={w} d={Math.min(d * 0.5, 1.7)} sz={sz} />
+      <OrganicTable p={M(x, 0, z + d * 0.33)} />
+      <Pendant p={M(x - 0.3, 0.82, z)} />
+      <Pendant p={M(x + 0.3, 0.82, z)} />
+    </group>
+  );
+}
+
 // ── Main FlowInterior ────────────────────────────────────────────────────────
 
+/** Furnished cutaway of one unit, built from its room layout. */
 export default function FlowInterior({
-  bedrooms,
+  home,
+  layout,
   sx,
   sz,
   onSelect,
   onHoverChange,
 }: {
-  bedrooms: number;
+  home: PublicHome;
+  layout: Layout;
   sx: 1 | -1;
   sz: 1 | -1;
   onSelect: () => void;
   onHoverChange: (hovered: boolean) => void;
 }) {
-  const [hover, setHover] = useState<RoomHover | null>(null);
-
-  // Unit rect for a Vastu tower unit ≈ 9 × 6 scene units (vastuUnitRect)
-  const W = 9.0;
-  const D = 6.0;
-  const hw = W / 2;
-  const hd = D / 2;
-
-  // Mirror canonical positions to the right quadrant
-  function M(x: number, y: number, z: number): V3 {
-    return [x * sx, y, z * sz];
-  }
-
-  function setH(r: RoomHover | null) {
-    setHover(r);
-    onHoverChange(r !== null);
-  }
-
-  const zones = bedrooms <= 2
-    ? [
-        { name: "Living Room",  x: -hw * 0.3, z: hd * 0.2, w: W * 0.55, d: D * 0.55 },
-        { name: "Kitchen",      x: hw * 0.38, z: hd * 0.18, w: W * 0.38, d: D * 0.45 },
-        { name: "Bedroom",      x: -hw * 0.32, z: -hd * 0.38, w: W * 0.52, d: D * 0.42 },
-        { name: "Bathroom",     x: hw * 0.35, z: -hd * 0.4, w: W * 0.25, d: D * 0.38 },
-      ]
-    : [
-        { name: "Living Room",  x: -hw * 0.28, z: hd * 0.18, w: W * 0.5, d: D * 0.48 },
-        { name: "Kitchen",      x: hw * 0.36, z: hd * 0.2, w: W * 0.36, d: D * 0.44 },
-        { name: "Master Bedroom", x: -hw * 0.3, z: -hd * 0.35, w: W * 0.48, d: D * 0.38 },
-        { name: "Bedroom 2",    x: hw * 0.22, z: -hd * 0.38, w: W * 0.32, d: D * 0.38 },
-        { name: "Bathroom",     x: hw * 0.4, z: -hd * 0.4, w: W * 0.22, d: D * 0.32 },
-      ];
-
-  const lx = -hw * 0.28;
-  const lz =  hd * 0.15;
-  const kx =  hw * 0.36;
-  const kz =  hd * 0.18;
-  const bx = -hw * 0.3;
-  const bz = -hd * 0.34;
+  const [hover, setHover] = useState<Room | null>(null);
+  const { w, d, rooms, walls } = layout;
+  const M: Mirror = (x, y, z) => [x * sx, y, z * sz];
+  const H = 0.6;
 
   return (
     <group
       onClick={(e) => { e.stopPropagation(); onSelect(); }}
-      onPointerOver={() => onHoverChange(true)}
-      onPointerOut={() => onHoverChange(false)}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; onHoverChange(true); }}
+      onPointerOut={() => { document.body.style.cursor = "auto"; onHoverChange(false); }}
     >
-      {/* ── Walls (thin inner walls) ─────────────────────────────────── */}
-      {/* back wall */}
-      <B p={M(0, 0.5, -hd + 0.03)} s={[W, 1.0, 0.06]} c={SAND} />
-      {/* side wall (corridor side) */}
-      <B p={M(hw - 0.03, 0.5, 0)} s={[0.06, 1.0, D]} c={CREAM} />
-      {/* partial partition */}
-      <B p={M(0.1, 0.5, -0.08)} s={[0.06, 1.0, D * 0.55]} c={CREAM} />
-
-      {/* ── Large window ────────────────────────────────────────────── */}
-      <CurtainWindow cx={M(0, 0, hd - 0.04)[0]} cz={M(0, 0, hd - 0.04)[2]}
-                     w={W * 0.68} h={0.82} sx={sx} />
-
-      {/* ── Blond wood floor highlight ───────────────────────────────── */}
-      <mesh position={M(0, 0.002, 0)} receiveShadow>
-        <planeGeometry args={[W - 0.08, D - 0.08]} />
-        <meshStandardMaterial color={WD_LIGHT} roughness={0.85} />
-      </mesh>
-      {/* subtle floor planks */}
-      {[-W * 0.3, -W * 0.1, W * 0.1, W * 0.3].map((ox, i) => (
-        <B key={i} p={M(ox, 0.003, 0)} s={[0.015, 0.002, D - 0.1]} c={WD_DARK} />
-      ))}
-
-      {/* ── Living area ──────────────────────────────────────────────── */}
-      <OrganicSofa cx={M(lx, 0, lz)[0]} cz={M(lx, 0, lz)[2]}
-                   w={W * 0.44} d={D * 0.28} sx={sx} />
-      <OrganicTable p={M(lx, 0, lz + 0.38 * sz)} />
-      {/* olive tree statement piece */}
-      <OliveTree p={M(-hw + 0.55, 0.005, lz - 0.6 * sz)} />
-      {/* pendant lights over lounge */}
-      <Pendant p={M(lx - 0.3, 0.82, lz)} />
-      <Pendant p={M(lx + 0.3, 0.82, lz)} />
-
-      {/* ── Kitchen ─────────────────────────────────────────────────── */}
-      <FlowKitchen M={M} w={W * 0.42} d={D} />
-
-      {/* ── Bedroom ─────────────────────────────────────────────────── */}
-      {/* bed frame */}
-      <B p={M(bx - W * 0.04, 0.08, bz)} s={[W * 0.32, 0.16, D * 0.28]} c={WD_DARK} />
-      {/* mattress */}
-      <B p={M(bx - W * 0.04, 0.15, bz)} s={[W * 0.3, 0.08, D * 0.26]} c={ORGANIC} />
-      {/* pillows */}
-      <B p={M(bx - W * 0.04, 0.21, bz - D * 0.08 * sz)} s={[W * 0.26, 0.05, D * 0.1]} c="#F0ECE4" />
-      {/* duvet */}
-      <B p={M(bx - W * 0.04, 0.19, bz + D * 0.04 * sz)} s={[W * 0.3, 0.03, D * 0.18]} c={CREAM} />
-      {/* bedside pendant */}
-      <Pendant p={M(bx + W * 0.1, 0.72, bz)} />
-      {/* bedside table */}
-      <B p={M(bx + W * 0.2, 0.1, bz)} s={[0.18, 0.2, 0.18]} c={WD_DARK} rough={0.7} />
-
-      {/* ── Room zones (hover/click areas) ────────────────────────── */}
-      {zones.map((z) => (
-        <RoomZone
-          key={z.name}
-          zone={{ ...z, tipY: 0.65 }}
-          M={M}
-          onSelect={onSelect}
-          onHover={setH}
+      {/* corridor-side walls, partitions and the window front */}
+      <B p={M(0, H / 2, -d / 2 + 0.1)} s={[w - 0.3, H, 0.06]} c={SAND} />
+      <B p={M(w / 2 - 0.1, H / 2, 0)} s={[0.06, H, d - 0.3]} c={CREAM} />
+      {walls.map(([x0, z0, x1, z1]) => (
+        <B
+          key={`${x0},${z0},${x1},${z1}`}
+          p={M((x0 + x1) / 2, H / 2, (z0 + z1) / 2)}
+          s={[Math.max(x1 - x0, 0.06), H, Math.max(z1 - z0, 0.06)]}
+          c={CREAM}
         />
       ))}
-      <RoomTip hover={hover} />
-    </group>
-  );
-}
+      <CurtainWindow cx={0} cz={(d / 2 - 0.12) * sz} w={w * 0.7} h={0.5} sz={sz} />
 
-export function FlowPenthouseInterior({
-  sx,
-  onSelect,
-  onHoverChange,
-}: {
-  sx: 1 | -1;
-  onSelect: () => void;
-  onHoverChange: (hovered: boolean) => void;
-}) {
-  const [hover, setHover] = useState<RoomHover | null>(null);
-
-  const W = 9.0;
-  const D = 12.0;
-  const hw = W / 2;
-  const hd = D / 2;
-
-  function M(x: number, y: number, z: number): V3 {
-    return [x * sx, y, z];
-  }
-
-  function setH(r: RoomHover | null) {
-    setHover(r);
-    onHoverChange(r !== null);
-  }
-
-  const zones = [
-    { name: "Sky Lounge",    x: 0, z: hd * 0.35, w: W * 0.8, d: D * 0.32 },
-    { name: "Master Suite",  x: 0, z: -hd * 0.15, w: W * 0.7, d: D * 0.32 },
-    { name: "Study",         x: -hw * 0.3, z: -hd * 0.52, w: W * 0.28, d: D * 0.18 },
-    { name: "Kitchen",       x: hw * 0.28, z: -hd * 0.48, w: W * 0.32, d: D * 0.22 },
-    { name: "Sky Terrace",   x: 0, z: hd * 0.8, w: W * 0.75, d: D * 0.15, tipY: 0.3 },
-  ];
-
-  return (
-    <group
-      onClick={(e) => { e.stopPropagation(); onSelect(); }}
-      onPointerOver={() => onHoverChange(true)}
-      onPointerOut={() => onHoverChange(false)}
-    >
-      <mesh position={M(0, 0.002, 0)} receiveShadow>
-        <planeGeometry args={[W - 0.08, D - 0.08]} />
+      {/* wood floor */}
+      <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[w - 0.3, d - 0.3]} />
         <meshStandardMaterial color={WD_LIGHT} roughness={0.85} />
       </mesh>
-      {/* Sofa arrangement */}
-      <OrganicSofa cx={M(0, 0, hd * 0.35)[0]} cz={M(0, 0, hd * 0.35)[2]}
-                   w={W * 0.65} d={D * 0.18} sx={sx} />
-      <OrganicTable p={M(0, 0, hd * 0.2)} />
-      <OliveTree p={M(-hw * 0.5, 0, hd * 0.55)} />
-      <OliveTree p={M(hw * 0.55, 0, hd * 0.52)} />
-      {/* Pendant cluster */}
-      {[-0.5, 0, 0.5].map((ox, i) => <Pendant key={i} p={M(ox, 0.82, hd * 0.34)} />)}
-      {/* Bed */}
-      <B p={M(0, 0.08, -hd * 0.15)} s={[W * 0.4, 0.16, D * 0.2]} c={WD_DARK} />
-      <B p={M(0, 0.15, -hd * 0.15)} s={[W * 0.38, 0.08, D * 0.18]} c={ORGANIC} />
-      <B p={M(0, 0.21, -hd * 0.23)} s={[W * 0.34, 0.05, D * 0.05]} c="#F0ECE4" />
-      {/* Wide ceiling windows for penthouse */}
-      <CurtainWindow cx={M(0, 0, hd - 0.04)[0]} cz={hd - 0.04} w={W * 0.82} h={0.88} sx={sx} />
 
-      {zones.map((z) => (
-        <RoomZone key={z.name} zone={{ ...z, tipY: z.tipY ?? 0.65 }} M={M} onSelect={onSelect} onHover={setH} />
+      {rooms.map((room) => (
+        <group key={room.name}>
+          <Furniture room={room} M={M} sz={sz} />
+          <RoomZone room={room} M={M} onHover={setHover} />
+        </group>
       ))}
-      <RoomTip hover={hover} />
+
+      {hover && (
+        <Html position={M(hover.x, 1, hover.z)} center zIndexRange={[40, 0]}>
+          <div className="pointer-events-none select-none whitespace-nowrap rounded-lg bg-[#2A2420]/90 px-2.5 py-1 text-center shadow-lg backdrop-blur">
+            <p className="text-xs font-semibold leading-tight text-white">{hover.name}</p>
+            {home.carpetAreaSqFt && (
+              <p className="text-[11px] leading-tight text-amber-200">{roomSize(hover, home.carpetAreaSqFt, w * d)}</p>
+            )}
+          </div>
+        </Html>
+      )}
     </group>
   );
 }

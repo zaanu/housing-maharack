@@ -5,6 +5,9 @@ import dynamic from "next/dynamic";
 import type { PublicFloor, PublicHome } from "@/lib/types";
 import type { VastuBuilding, VastuProject } from "@/lib/vastuTypes";
 import { AVAILABILITY_COLOR } from "@/lib/layout";
+import { MotionConfig } from "framer-motion";
+import { installErrorMonitor, track, webglSupported } from "@/lib/client";
+import FloorPlanSVG from "./ui/FloorPlanSVG";
 import HomePanel from "./ui/HomePanel";
 
 const VastuCampus = dynamic(() => import("./scene/VastuCampus"), { ssr: false });
@@ -59,6 +62,7 @@ function BuildingPills({
         return (
           <button
             key={b.buildingId}
+            aria-pressed={active}
             onClick={() => onSelect(active ? null : b.buildingId)}
             className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold shadow transition-all ${
               active ? "bg-[#2A2420] text-white shadow-black/20" : "bg-white/90 text-slate-700 hover:bg-slate-100"
@@ -85,7 +89,7 @@ function BuildingPills({
 function Legend() {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full bg-white/85 px-3.5 py-1.5 text-[11px] font-medium text-slate-700 shadow backdrop-blur">
-      {(["available", "reserved", "sold", "private"] as const).map((k) => (
+      {(["available", "reserved", "sold"] as const).map((k) => (
         <span key={k} className="flex items-center gap-1.5 capitalize">
           <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: AVAILABILITY_COLOR[k] }} />
           {k}
@@ -128,6 +132,7 @@ function FloorStrip({
           <button
             key={f.id}
             data-fn={f.number}
+            aria-pressed={isSel}
             onClick={() => onSelect(f)}
             className={`flex min-w-[72px] flex-col items-start rounded-md px-2.5 py-1.5 text-left transition-all ${
               isSel
@@ -143,12 +148,12 @@ function FloorStrip({
               {f.penthouse ? "PH" : `FL ${f.number}`}
             </span>
             {availCount > 0 && (
-              <span className={`text-[9px] ${isSel ? "text-emerald-300" : "text-emerald-600"}`}>
+              <span className={`text-[9px] ${isSel ? "text-emerald-300" : "text-emerald-700"}`}>
                 {availCount} avail.
               </span>
             )}
             {f.featured && !isSel && (
-              <span className="text-[9px] text-amber-500">featured</span>
+              <span className="text-[9px] text-amber-800">featured</span>
             )}
           </button>
         );
@@ -170,7 +175,7 @@ function FloorHomeChips({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">
-        {floor.penthouse ? "Penthouse" : `Floor ${floor.number}`} · {floor.homes.length} unit{floor.homes.length !== 1 ? "s" : ""}
+        {floor.label} · {floor.homes.length} unit{floor.homes.length !== 1 ? "s" : ""}
       </div>
       <div className="flex flex-wrap gap-1.5">
         {floor.homes.map((h) => {
@@ -226,8 +231,13 @@ export default function VastuExperience() {
   const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null);
 
   useEffect(() => {
+    installErrorMonitor();
+    if (!webglSupported()) setSceneError(true);
     fetch("/api/vastu/project")
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`Project request failed: ${r.status}`);
+        return r.json();
+      })
       .then((data) => setProject(data as VastuProject))
       .catch(() => setLoadError(true));
   }, []);
@@ -244,25 +254,23 @@ export default function VastuExperience() {
   function handleSelectFloor(floor: PublicFloor) {
     setSelectedFloor(floor);
     setSelectedHomeId(null);
+    track({ type: "floor-selected", floorId: floor.id });
   }
 
   function handleSelectHome(home: PublicHome) {
     setSelectedHomeId(home.id);
-  }
-
-  function handleClearSelection() {
-    setSelectedBuildingId(null);
-    setSelectedFloor(null);
-    setSelectedHomeId(null);
+    track({ type: "home-selected", floorId: home.floorId, homeId: home.id });
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-slate-100">
+    <MotionConfig reducedMotion="user">
+    <main className="relative h-dvh w-full overflow-hidden bg-slate-100">
       {/* 3D canvas */}
       {!sceneError && (
         <SceneErrorBoundary onError={() => setSceneError(true)}>
           {project && (
-            <div className="absolute inset-0">
+            // z-0 keeps the scene's floating labels below the page controls
+            <div className="absolute inset-0 z-0">
               <VastuCampus
                 buildings={project.buildings}
                 selectedBuildingId={selectedBuildingId}
@@ -271,7 +279,7 @@ export default function VastuExperience() {
                 onSelectBuilding={handleSelectBuilding}
                 onSelectFloor={handleSelectFloor}
                 onSelectHome={handleSelectHome}
-                onClearSelection={handleClearSelection}
+                onClearSelection={() => setSelectedHomeId(null)}
                 onReady={() => setSceneReady(true)}
               />
             </div>
@@ -280,7 +288,7 @@ export default function VastuExperience() {
       )}
 
       {/* Loading shimmer */}
-      {!sceneReady && !loadError && (
+      {!(sceneError ? project : sceneReady) && !loadError && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-100">
           <div className="text-center">
             <div className="mb-3 text-[13px] font-semibold uppercase tracking-widest text-slate-500">
@@ -295,6 +303,24 @@ export default function VastuExperience() {
                 />
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2D fallback: the tower, floor and unit buttons drive the same selection */}
+      {sceneError && project && (
+        <div className="absolute inset-x-0 bottom-16 top-[300px] overflow-y-auto pl-[124px] pr-3 md:top-[140px] md:pr-[290px]">
+          <div className="mx-auto max-w-2xl">
+            <p className="mb-3 rounded-xl bg-amber-50 px-4 py-2 text-xs text-amber-900">
+              3D view is unavailable on this device.{" "}
+              {selectedFloor ? "Showing the 2D floor plan instead." : "Choose a tower, then a floor, to see its 2D plan."}
+            </p>
+            {selectedFloor && (
+              <div className="rounded-2xl bg-white p-4 shadow">
+                <h2 className="mb-2 font-semibold text-slate-900">{selectedFloor.label}</h2>
+                <FloorPlanSVG floor={selectedFloor} selectedHomeId={selectedHomeId} onSelect={handleSelectHome} />
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -317,15 +343,16 @@ export default function VastuExperience() {
           <div className="flex items-center gap-2">
             {selectedBuilding && (
               <button
-                onClick={handleClearSelection}
-                className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500 hover:bg-slate-200"
+                // one level up: floor → its tower → all towers
+                onClick={() => handleSelectBuilding(selectedFloor ? selectedBuilding.buildingId : null)}
+                className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
               >
-                ← All
+                ← {selectedFloor ? selectedBuilding.towerName : "All towers"}
               </button>
             )}
-            <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
+            <h1 className="text-[11px] font-bold uppercase tracking-widest text-slate-600">
               {project?.projectName ?? "Vastu Heights"}
-            </span>
+            </h1>
           </div>
           {project?.tagline && (
             <p className={`max-w-[300px] text-[11px] text-slate-500 ${selectedBuilding ? "hidden md:block" : ""}`}>
@@ -372,6 +399,9 @@ export default function VastuExperience() {
           </div>
           {selectedFloor && (
             <div className="rounded-2xl bg-white/92 p-3 shadow backdrop-blur">
+              <div className="mb-2 sm:hidden">
+                <Legend />
+              </div>
               <FloorHomeChips
                 floor={selectedFloor}
                 selectedHomeId={selectedHomeId}
@@ -383,18 +413,10 @@ export default function VastuExperience() {
       )}
 
       {/* ── Home details panel (bottom) ── */}
-      {selectedHome && selectedFloor && (
-        <div className="pointer-events-auto absolute bottom-4 right-3 z-10 w-[300px]">
-          <HomePanel
-            home={selectedHome}
-            floor={selectedFloor}
-            onClose={() => setSelectedHomeId(null)}
-          />
-        </div>
-      )}
+      <HomePanel home={selectedHome} floor={selectedFloor} tower={selectedBuilding} onClose={() => setSelectedHomeId(null)} />
 
       {/* Back to original project link */}
-      <div className="pointer-events-auto absolute bottom-4 left-[120px] z-10">
+      <div className="pointer-events-auto absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-[120px] z-10">
         <a
           href="/"
           className="rounded-full bg-white/80 px-3 py-1.5 text-[11px] font-medium text-slate-600 shadow backdrop-blur hover:bg-white"
@@ -402,6 +424,7 @@ export default function VastuExperience() {
           ← Main Building
         </a>
       </div>
-    </div>
+    </main>
+    </MotionConfig>
   );
 }

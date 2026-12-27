@@ -443,7 +443,8 @@ export class Tower {
     b.box("glow", glow, { parent: signG, p: [0, 0, 0.08], s: [6.3, 0.44, 0.02] });
     this.signLabel = ctx.labels.add(
       `<p style="margin:0;font:900 13px/1 system-ui;letter-spacing:0.3em;color:#3a1d08;white-space:nowrap">MAHARACK</p>`,
-      1.3
+      1.3,
+      { facing: [0, 0, 1] }
     );
     this.signLabel.setWorld(0, baseY + 0.85, 4.72);
     return g;

@@ -24,11 +24,12 @@ const PLAY_BLUE = "#4a6b8a";
 const GLOW = "#ffd9a0";
 const LEAFS = ["#466032", "#52713c", "#3d5a2e", "#5b7a42", "#4a6837"];
 
-export type AmenityZone = { name: string; detail: string; aabb: pc.BoundingBox };
+/** Hoverable volume with a two-line tooltip (amenities, rooms). */
+export type HoverZone = { id: string; name: string; detail: string; aabb: pc.BoundingBox };
 
 export class Site {
   root: pc.Entity;
-  zones: AmenityZone[] = [];
+  zones: HoverZone[] = [];
   private palmCrowns: { e: pc.Entity; seed: number }[] = [];
 
   constructor(private ctx: SceneContext) {
@@ -55,6 +56,7 @@ export class Site {
 
   private zone(name: string, detail: string, center: V3, half: V3) {
     this.zones.push({
+      id: name,
       name,
       detail,
       aabb: new pc.BoundingBox(new pc.Vec3(...center), new pc.Vec3(...half)),
@@ -195,8 +197,9 @@ export class Site {
     ctx.litMat(sign, 1.3, 0.15);
     b.box("sign", sign, { parent: gate, p: [0, 1.98, 0.22], s: [4.6, 0.26, 0.02] });
     const signLabel = ctx.labels.add(
-      `<p style="margin:0;font:700 11px/1 system-ui;letter-spacing:0.25em;color:#fde9c8;text-shadow:0 1px 2px rgba(0,0,0,0.5);white-space:nowrap">MAHARACK HEIGHTS</p>`,
-      1.1
+      `<p style="margin:0;font:700 11px/1 system-ui;letter-spacing:0.25em;color:#3a1d08;white-space:nowrap">MAHARACK HEIGHTS</p>`,
+      1.1,
+      { facing: [0, 0, 1] }
     );
     signLabel.setWorld(0, 1.98, 26.3);
 
@@ -299,7 +302,7 @@ export class Site {
       m.emissiveMap = caustics;
       m.emissiveMapTiling = new pc.Vec2(...tiling);
       m.opacity = opacity;
-      m.blendType = pc.BLEND_ADDITIVE;
+      m.blendType = pc.BLEND_ADDITIVEALPHA;
       m.depthWrite = false;
       m.update();
       const e = b.ent("caustics", b.plane(), m, { parent: g, p: [0, y, 0], s: [PW, 1, PD], receive: false });
@@ -760,7 +763,7 @@ export class Site {
     m.emissiveMap = glowTexture(this.ctx.app.graphicsDevice);
     m.opacity = 0.3;
     m.opacityMap = glowTexture(this.ctx.app.graphicsDevice);
-    m.blendType = pc.BLEND_ADDITIVE;
+    m.blendType = pc.BLEND_ADDITIVEALPHA;
     m.depthWrite = false;
     m.update();
     const e = b.ent("light-pool", b.plane(), m, { parent, p, s: [size, 1, size], receive: false });
@@ -817,7 +820,7 @@ export class Site {
     buildCar(this.ctx, this.root, { p: [-6.2, 0, 22.6], color: "#8e3552", kind: "sedan", lights: false });
     buildCar(this.ctx, this.root, { p: [-6.2, 0, 20.4], color: "#2f7a70", kind: "suv", lights: false });
     buildCar(this.ctx, this.root, { p: [-6.2, 0, 18.3], color: "#c9893a", kind: "sports", lights: false });
-    this.zone("Visitor Parking", "6 covered bays", [-6.2, 0.6, 21.5], [2.3, 0.6, 3.3]);
+    this.zone("Visitor Parking", "4 open bays", [-6.2, 0.6, 21.5], [2.3, 0.6, 3.3]);
   }
 
   private buildResidents() {

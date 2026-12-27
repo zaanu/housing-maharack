@@ -90,7 +90,7 @@ function lightPoolMat(ctx: SceneContext): pc.StandardMaterial {
   m.emissiveMap = glowTexture(ctx.app.graphicsDevice);
   m.opacity = 0.26;
   m.opacityMap = glowTexture(ctx.app.graphicsDevice);
-  m.blendType = pc.BLEND_ADDITIVE;
+  m.blendType = pc.BLEND_ADDITIVEALPHA;
   m.depthWrite = false;
   m.update();
   return m;
@@ -156,7 +156,7 @@ export class Environment {
         m.emissiveMap = winTex;
         m.emissiveMapTiling = new pc.Vec2(Math.max(1, Math.round(w / 4)), Math.max(2, Math.round(h / 6)));
         m.opacity = 0.8;
-        m.blendType = pc.BLEND_ADDITIVE;
+        m.blendType = pc.BLEND_ADDITIVEALPHA;
         m.depthWrite = false;
         m.useFog = false;
         m.update();
@@ -343,13 +343,14 @@ export class Environment {
     b.box("board", makeMaterial(ctx.store, { color: "#171026", rough: 0.7 }), { parent: bb, p: [0, 4.6, 0], s: [7.4, 3.4, 0.25], cast: true });
     const neon = makeMaterial(ctx.store, { color: "#9e4a66", emissive: "#9e4a66" });
     ctx.litMat(neon, 1.6, 0.25);
-    b.box("frame", neon, { parent: bb, p: [0, 4.6, -0.14], s: [7.5, 3.5, 0.03] });
+    b.box("frame", neon, { parent: bb, p: [0, 4.6, 0.14], s: [7.7, 3.7, 0.03] });
     const bbLabel = ctx.labels.add(
       `<div style="text-align:center;white-space:nowrap">
         <p style="margin:0;font:900 18px/1.15 system-ui;letter-spacing:-0.01em;color:#fde9c8;text-shadow:0 2px 4px rgba(0,0,0,0.5)">MAHARACK HEIGHTS</p>
         <p style="margin:0;font:600 9px/1.6 system-ui;letter-spacing:0.35em;color:#e8a8bc">LIVE ABOVE IT ALL</p>
       </div>`,
-      1.6
+      1.6,
+      { facing: [0, 0, -1] }
     );
     bbLabel.setWorld(-44, 4.6, 43.8);
 
@@ -396,7 +397,7 @@ export class Environment {
       m.emissiveMap = winTex;
       m.emissiveMapTiling = new pc.Vec2(Math.round(blk.w / 2.2), Math.round(blk.h / 1.4));
       m.opacity = 0.55;
-      m.blendType = pc.BLEND_ADDITIVE;
+      m.blendType = pc.BLEND_ADDITIVEALPHA;
       m.depthWrite = false;
       m.update();
       this.skylineWindowMats.push(m);

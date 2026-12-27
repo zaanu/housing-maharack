@@ -86,9 +86,18 @@ export function findHome(state: ProjectState, homeId: string): { floor: Floor; h
 const IMAGE_EXTENSIONS = [".webp", ".png", ".jpg", ".jpeg", ".svg"];
 
 /** Writes the image under a fresh name and attaches it to the draft home. */
+/** Checks the leading bytes, so a renamed file cannot become a broken image. */
+function looksLikeImage(ext: string, bytes: Buffer): boolean {
+  if (ext === ".svg") return bytes.toString("utf8", 0, 4096).includes("<svg");
+  if (ext === ".png") return bytes.toString("latin1", 1, 4) === "PNG";
+  if (ext === ".webp") return bytes.toString("latin1", 8, 12) === "WEBP";
+  return bytes[0] === 0xff && bytes[1] === 0xd8; // jpeg
+}
+
 export function saveUpload(kind: "floor-plan" | "interior", homeId: string, fileName: string, bytes: Buffer): ProjectState {
   const ext = path.extname(fileName).toLowerCase();
   if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("Unsupported image type");
+  if (!looksLikeImage(ext, bytes)) throw new Error("This file is not a valid image");
   const name = `${homeId}-${kind}-${crypto.randomBytes(6).toString("hex")}${ext}`;
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   fs.writeFileSync(path.join(UPLOADS_DIR, name), bytes);

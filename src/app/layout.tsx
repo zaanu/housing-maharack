@@ -37,7 +37,14 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <noscript>
+          <p className="fixed inset-x-0 top-0 z-50 bg-white p-4 text-center text-sm text-slate-900">
+            This interactive building explorer needs JavaScript. Please enable it and reload the page.
+          </p>
+        </noscript>
+        {children}
+      </body>
     </html>
   );
 }

@@ -5,16 +5,17 @@
 
 import * as pc from "playcanvas";
 import type { PublicFloor, PublicHome } from "@/lib/types";
-import { TOWER, unitRect, penthouseRect, floorY } from "@/lib/layout";
+import { unitRect, penthouseRect, floorY } from "@/lib/layout";
 import { Builder } from "./builder";
 import { TextureStore, type Progress } from "./materials";
 import { clearTextureCache } from "./textures";
 import { clearPeopleCache } from "./people";
 import { clearVehicleCache } from "./vehicles";
 import { clearInteriorCache } from "./interiors";
-import { LabelLayer } from "./labels";
+import { LabelLayer, escapeHTML } from "./labels";
 import { SceneContext } from "./context";
 import { LightingRig } from "./lighting";
+import type { Insets } from "@/lib/fit";
 import { OrbitCamera, type PRESETS } from "./camera";
 import { Tower } from "./tower";
 import { Site } from "./site";
@@ -53,6 +54,8 @@ export class SceneApp {
   private resizeObs: ResizeObserver | null = null;
   private hoverLabel: ReturnType<LabelLayer["add"]> | null = null;
   private hoveredZone: string | null = null;
+  private selection: { floor: PublicFloor; homeId: string | null } | null = null;
+  private portrait = false;
   private downAt: { x: number; y: number; t: number } | null = null;
   private selectedFloorOpen = false;
   private pointerAbort: AbortController | null = null;
@@ -97,6 +100,8 @@ export class SceneApp {
     app.setCanvasFillMode(pc.FILLMODE_NONE);
     app.setCanvasResolution(pc.RESOLUTION_AUTO);
     self.app = app;
+    // the env atlas is for lighting only; the visible sky is our own dome
+    app.scene.layers.getLayerByName("Skybox")!.enabled = false;
 
     device.maxPixelRatio = Math.min(window.devicePixelRatio || 1, q.maxPixelRatio);
 
@@ -123,7 +128,7 @@ export class SceneApp {
     self.setupCameraFrame();
 
     // shared amenity tooltip
-    self.hoverLabel = self.labels.add("", 1.1);
+    self.hoverLabel = self.labels.add("", 1, { minScale: 1 });
     self.hoverLabel.setVisible(false);
 
     // main loop
@@ -235,6 +240,7 @@ export class SceneApp {
       },
       opts
     );
+    el.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && this.hideHover(), opts);
   }
 
   private canvasXY(e: PointerEvent): { x: number; y: number } {
@@ -247,6 +253,8 @@ export class SceneApp {
     const ray = screenRay(this.camera.camera, x, y);
     const tower = this.tower;
     if (!tower) return;
+    // touch has no hover, so a tap shows (or dismisses) the amenity details
+    if (e.pointerType !== "mouse") this.handleHover(e);
     // homes on the open floor take priority
     const open = tower.floors.find((f) => f.fader.mode === "open");
     if (open?.interior) {
@@ -286,77 +294,90 @@ export class SceneApp {
         .filter((f) => f.fader.mode === "normal" || f.fader.mode === "context")
         .map((f) => ({ item: f, aabb: tower.floorAABB(f) }))
     );
-    // amenity tooltips (only when no floor is in front)
-    const zoneHit = pickAABBs(
-      ray,
-      site.zones.map((z) => ({ item: z, aabb: z.aabb }))
-    );
-    const showZone = zoneHit && (!floorHit || zoneHit.distance < floorHit.distance);
-    this.canvas.style.cursor = floorHit || showZone ? "pointer" : "default";
-    if (showZone && zoneHit) {
-      if (this.hoveredZone !== zoneHit.item.name) {
-        this.hoveredZone = zoneHit.item.name;
-        const c = zoneHit.item.aabb.center;
-        const top = zoneHit.item.aabb.halfExtents.y;
-        this.hoverLabel!.el.innerHTML = `<div style="text-align:center;background:rgba(15,23,42,0.92);border-radius:12px;padding:6px 12px;box-shadow:0 4px 14px rgba(0,0,0,0.35)">
-          <p style="margin:0;font:600 12px/1.3 system-ui;color:#fff;white-space:nowrap">${zoneHit.item.name}</p>
-          <p style="margin:0;font:400 10px/1.4 system-ui;color:#cbd5e1;white-space:nowrap">${zoneHit.item.detail}</p>
+    // rooms of the open floor, then amenities; either only when nothing is in front
+    const rooms = tower.floors.find((f) => f.fader.mode === "open")?.interior?.rooms ?? [];
+    const hit = pickAABBs(ray, [...rooms, ...site.zones].map((z) => ({ item: z, aabb: z.aabb })));
+    const zone = hit && (!floorHit || hit.distance < floorHit.distance) ? hit.item : null;
+    this.canvas.style.cursor = floorHit || zone ? "pointer" : "default";
+    if (!zone) {
+      this.hideHover();
+    } else if (this.hoveredZone !== zone.id) {
+      this.hoveredZone = zone.id;
+      this.hoverLabel!.el.innerHTML = `<div style="text-align:center;background:rgba(15,23,42,0.92);border-radius:12px;padding:6px 12px;box-shadow:0 4px 14px rgba(0,0,0,0.35)">
+          <p style="margin:0;font:600 12px/1.3 system-ui;color:#fff;white-space:nowrap">${escapeHTML(zone.name)}</p>
+          <p style="margin:0;font:400 11px/1.4 system-ui;color:#cbd5e1;white-space:nowrap">${escapeHTML(zone.detail)}</p>
         </div>`;
-        this.hoverLabel!.setWorld(c.x, c.y + top + 0.6, c.z);
-        this.hoverLabel!.setVisible(true);
-      }
-    } else if (this.hoveredZone) {
-      this.hoveredZone = null;
-      this.hoverLabel!.setVisible(false);
+      const c = zone.aabb.center;
+      this.hoverLabel!.setWorld(c.x, c.y + zone.aabb.halfExtents.y + 0.6, c.z);
+      this.hoverLabel!.setVisible(true);
     }
+  }
+
+  private hideHover() {
+    this.hoveredZone = null;
+    this.hoverLabel!.setVisible(false);
   }
 
   /* ------------------------------ public API ---------------------------- */
 
   setSelection(floor: PublicFloor | null, homeId: string | null) {
+    const wasOpen = this.selectedFloorOpen;
+    if (floor?.id !== this.selection?.floor.id) this.hideHover();
+    this.selection = floor && { floor, homeId };
     this.tower?.setSelection(floor?.number ?? null, homeId);
     this.camera.setCloseRange(floor != null);
     this.selectedFloorOpen = floor != null;
     // neutral fill so open-floor interiors stay readable in any mode
     this.lighting.top.light!.intensity = floor != null ? 0.55 : THEMES[this.mode].top.intensity;
-    const portrait = this.canvas.clientHeight > this.canvas.clientWidth * 1.1;
-    if (floor == null) {
-      if (this.camera.interacted) this.camera.preset("aerial");
-      return;
+    if (floor) {
+      this.frameSelection();
+    } else if (wasOpen) {
+      this.setDof(null);
+      this.camera.preset("aerial");
     }
-    const y = floorY(floor.number);
-    if (homeId) {
-      const idx = floor.homes.findIndex((h) => h.id === homeId);
-      if (idx >= 0) {
-        if (floor.penthouse) {
-          const rect = penthouseRect(idx);
-          this.camera.flyTo(this.camera.poseForPenthouse(rect.x, y, portrait));
-        } else {
-          const rect = unitRect(idx);
-          this.camera.flyTo(this.camera.poseForHome(rect.x, rect.z, y, portrait));
-        }
-        // cinematic close-up: subtle DOF on ultra tier
-        this.setDof(true);
-        return;
-      }
-    }
-    this.setDof(false);
-    if (floor.penthouse) this.camera.flyTo(this.camera.poseForPenthouse(null, y, portrait));
-    else this.camera.flyTo(this.camera.poseForFloor(y, portrait));
   }
 
-  private setDof(on: boolean) {
+  /** Page controls and panels that cover the canvas while a floor is open. */
+  private insets(homeOpen: boolean): Insets {
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    // below 768 px the home panel is a bottom sheet, above it a right-hand card
+    if (w < 768) return { left: 80, right: 14, top: 150, bottom: homeOpen ? h * 0.5 : 170 };
+    return { left: 104, right: homeOpen ? 384 : 40, top: h < 500 ? 16 : 120, bottom: 84 };
+  }
+
+  private isPortrait(): boolean {
+    return this.canvas.clientHeight > this.canvas.clientWidth * 1.1;
+  }
+
+  /** Fly to the open floor or selected home. */
+  private frameSelection() {
+    const sel = this.selection;
+    if (!sel) return;
+    const { floor, homeId } = sel;
+    const y = floorY(floor.number);
+    const idx = floor.homes.findIndex((h) => h.id === homeId);
+    const inset = this.insets(idx >= 0);
+    this.portrait = this.isPortrait();
+    let pose;
+    if (floor.penthouse) pose = this.camera.poseForPenthouse(idx >= 0 ? penthouseRect(idx) : null, y, inset);
+    else if (idx >= 0) pose = this.camera.poseForHome(unitRect(idx), y, this.portrait, inset);
+    else pose = this.camera.poseForFloor(y, this.portrait, inset);
+    this.camera.flyTo(pose);
+    // cinematic close-up: subtle DOF on ultra tier
+    this.setDof(idx >= 0 ? pose.dist : null);
+  }
+
+  private setDof(focusDistance: number | null) {
     const cf = this.cameraFrame;
     if (!cf) return;
-    const enable = on && this.quality === "ultra";
-    if (cf.dof.enabled !== enable) {
-      cf.dof.enabled = enable;
-      cf.dof.focusDistance = 8;
-      cf.dof.focusRange = 9;
-      cf.dof.blurRadius = 2.4;
-      cf.dof.nearBlur = false;
-      cf.update();
-    }
+    const enable = focusDistance != null && this.quality === "ultra";
+    if (!enable && !cf.dof.enabled) return;
+    cf.dof.enabled = enable;
+    if (focusDistance != null) cf.dof.focusDistance = focusDistance;
+    cf.dof.focusRange = 9;
+    cf.dof.blurRadius = 2.4;
+    cf.dof.nearBlur = false;
+    cf.update();
   }
 
   setMode(mode: SceneMode) {
@@ -389,11 +410,15 @@ export class SceneApp {
   }
 
   preset(name: keyof typeof PRESETS) {
+    // the page clears its selection in the same click; without this the
+    // floor-closed transition would fly to the aerial view instead
+    this.selectedFloorOpen = false;
+    this.setDof(null);
     this.camera.preset(name);
   }
 
   resetCamera() {
-    this.camera.reset();
+    this.preset("aerial");
   }
 
   private bindResize() {
@@ -410,6 +435,8 @@ export class SceneApp {
     const w = parent.clientWidth;
     const h = parent.clientHeight;
     if (w > 0 && h > 0) this.app.resizeCanvas(w, h);
+    // rotating a phone changes what fits, so frame the open floor again
+    if (this.selection && this.isPortrait() !== this.portrait) this.frameSelection();
   }
 
   destroy() {

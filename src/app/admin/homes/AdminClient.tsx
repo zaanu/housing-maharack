@@ -5,6 +5,7 @@
 // and only after authentication.
 
 import { useCallback, useEffect, useState } from "react";
+import { maxHomes } from "@/lib/layout";
 import type { Availability, ResidentDisplayMode } from "@/lib/types";
 
 type AdminHome = {
@@ -23,7 +24,7 @@ type AdminHome = {
   interiorFiles?: string[];
 };
 
-type AdminFloor = { id: string; number: number; label: string; featured: boolean; homes: AdminHome[] };
+type AdminFloor = { id: string; number: number; label: string; featured: boolean; penthouse?: boolean; homes: AdminHome[] };
 type AdminProject = { projectName: string; residentDisplayMode: ResidentDisplayMode; floors: AdminFloor[] };
 
 type Lead = {
@@ -50,17 +51,24 @@ export default function AdminClient() {
   const [revision, setRevision] = useState(0);
   const [logs, setLogs] = useState<Logs | null>(null);
 
+  const [loadError, setLoadError] = useState(false);
+
   const refresh = useCallback(async () => {
-    const res = await fetch("/api/admin/project");
-    if (res.status === 401) {
-      setAuthed(false);
-      return;
+    try {
+      const res = await fetch("/api/admin/project");
+      if (res.status === 401) {
+        setAuthed(false);
+        return;
+      }
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      setDraft(data.draft);
+      setAuthed(true);
+      const logsRes = await fetch("/api/admin/logs");
+      if (logsRes.ok) setLogs(await logsRes.json());
+    } catch {
+      setLoadError(true);
     }
-    const data = await res.json();
-    setDraft(data.draft);
-    setAuthed(true);
-    const logsRes = await fetch("/api/admin/logs");
-    if (logsRes.ok) setLogs(await logsRes.json());
   }, []);
 
   useEffect(() => {
@@ -72,16 +80,23 @@ export default function AdminClient() {
     setTimeout(() => setStatus(""), 2500);
   };
 
-  const patch = async (body: object) => {
-    const res = await fetch("/api/admin/project", { method: "PATCH", body: JSON.stringify(body) });
-    const data = await res.json();
-    if (!res.ok) {
-      flash(`Error: ${data.error}`);
-    } else {
-      setDraft(data.draft);
-      flash("Saved to draft");
+  /** Sends a change and reports the outcome; resolves to true when it worked. */
+  const send = async (url: string, init: RequestInit, done: string): Promise<boolean> => {
+    try {
+      const res = await fetch(url, init);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? `the server answered ${res.status}`);
+      if (data?.draft) setDraft(data.draft);
+      flash(done);
+      return true;
+    } catch (e) {
+      flash(`Not saved: ${e instanceof TypeError ? "no connection" : (e as Error).message}`);
+      return false;
     }
   };
+
+  const patch = (body: object) =>
+    send("/api/admin/project", { method: "PATCH", body: JSON.stringify(body) }, "Saved to draft");
 
   const updateHome = (homeId: string, fields: object) => patch({ op: "update-home", homeId, fields });
 
@@ -90,10 +105,14 @@ export default function AdminClient() {
     form.set("kind", kind);
     form.set("homeId", homeId);
     form.set("file", file);
-    const res = await fetch("/api/admin/upload", { method: "POST", body: form });
-    const data = await res.json().catch(() => null);
-    if (res.ok) setDraft(data.draft);
-    flash(res.ok ? "Uploaded to draft" : `Error: ${data?.error ?? "upload failed"}`);
+    await send("/api/admin/upload", { method: "POST", body: form }, "Uploaded to draft");
+  };
+
+  /** Uploads the chosen file, then clears the input so it can be picked again. */
+  const onFile = (kind: "floor-plan" | "interior", homeId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) upload(kind, homeId, file);
   };
 
   const login = async (e: React.FormEvent) => {
@@ -102,14 +121,24 @@ export default function AdminClient() {
     const res = await fetch("/api/admin/login", {
       method: "POST",
       body: JSON.stringify({ password }),
-    });
-    if (res.ok) {
+    }).catch(() => null);
+    if (res?.ok) {
       setPassword("");
       refresh();
-    } else {
+    } else if (res?.status === 401) {
       setLoginError("Invalid password");
+    } else {
+      setLoginError(res?.status === 429 ? "Too many attempts. Wait a minute and try again." : "Could not sign in. Please try again.");
     }
   };
+
+  if (loadError) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center text-sm text-slate-600">
+        Could not load the console. Please refresh the page.
+      </main>
+    );
+  }
 
   if (authed === null) {
     return <main className="flex min-h-dvh items-center justify-center text-sm text-slate-500">Loading…</main>;
@@ -126,6 +155,8 @@ export default function AdminClient() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Admin password"
+            aria-label="Admin password"
+            autoComplete="current-password"
             className="mt-4 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-500"
           />
           {loginError && <p className="mt-2 text-sm text-red-600">{loginError}</p>}
@@ -137,13 +168,17 @@ export default function AdminClient() {
     );
   }
 
+  const topFloor = Math.max(...(draft?.floors ?? []).map((f) => f.number));
+
   return (
     <main className="min-h-dvh bg-slate-100 p-4 md:p-8">
       <div className="mx-auto max-w-5xl">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <header className="sticky top-0 z-40 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-3 bg-slate-100/95 px-4 py-3 backdrop-blur">
           <div>
             <h1 className="text-xl font-bold text-slate-900">Homes Admin</h1>
-            <p className="text-sm text-slate-500">Edits are saved to a draft. Preview, then publish.</p>
+            <p className="text-sm text-slate-600">
+              Maharack Heights. Each field saves to a draft when you leave it. Preview, then publish.
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a
@@ -154,21 +189,17 @@ export default function AdminClient() {
               Preview draft ↗
             </a>
             <button
-              onClick={async () => {
-                await fetch("/api/admin/publish", { method: "POST" });
-                flash("Published");
-                refresh();
-              }}
-              className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+              onClick={() => send("/api/admin/publish", { method: "POST" }, "Published")}
+              className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-600"
             >
               Publish
             </button>
             <button
               onClick={async () => {
-                await fetch("/api/admin/publish", { method: "DELETE" });
+                if (!confirm("Discard every change made since the last publish?")) return;
+                if (!(await send("/api/admin/publish", { method: "DELETE" }, "Draft discarded"))) return;
                 await refresh();
                 setRevision((r) => r + 1);
-                flash("Draft discarded");
               }}
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
@@ -176,10 +207,9 @@ export default function AdminClient() {
             </button>
             <button
               onClick={async () => {
-                await fetch("/api/admin/logout", { method: "POST" });
-                setAuthed(false);
+                if (await send("/api/admin/logout", { method: "POST" }, "Signed out")) setAuthed(false);
               }}
-              className="rounded-xl px-3 py-2 text-sm text-slate-500 hover:bg-slate-200"
+              className="rounded-xl px-3 py-2 text-sm text-slate-600 hover:bg-slate-200"
             >
               Sign out
             </button>
@@ -197,8 +227,8 @@ export default function AdminClient() {
         <section className="mb-6 rounded-2xl bg-white p-4 shadow">
           <h2 className="font-semibold text-slate-900">Resident display mode</h2>
           <p className="mt-1 text-xs text-slate-500">
-            fictional-demo: sample residence names · approved-display-name: only names approved below ·
-            hidden: generic “Home A/B/C” labels everywhere.
+            fictional-demo and approved-display-name: show the names ticked below · hidden: generic “Home
+            A/B/C” labels everywhere. Private homes never show a name.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {MODES.map((m) => (
@@ -236,16 +266,35 @@ export default function AdminClient() {
                     {floor.label}
                     {floor.featured && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">featured</span>}
                   </h2>
-                  <button
-                    onClick={() => patch({ op: "add-home", floorId: floor.id })}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                  >
-                    + Add home
-                  </button>
+                  <div className="flex gap-2">
+                    {floor.homes.length === 0 && floor.number === topFloor && (
+                      <button
+                        onClick={() => patch({ op: "remove-floor", floorId: floor.id })}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+                      >
+                        Remove floor
+                      </button>
+                    )}
+                    {floor.homes.length < maxHomes(floor) && (
+                      <button
+                        onClick={() => patch({ op: "add-home", floorId: floor.id })}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      >
+                        + Add home
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="space-y-3">
                   {floor.homes.map((home) => (
-                    <div key={home.id} className="rounded-xl border border-slate-200 p-3">
+                    <div
+                      key={home.id}
+                      onKeyDown={(e) => {
+                        // Enter saves, by leaving the field
+                        if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.target.blur();
+                      }}
+                      className="rounded-xl border border-slate-200 p-3"
+                    >
                       <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
                         <label className="text-xs text-slate-500">
                           Home code
@@ -276,6 +325,7 @@ export default function AdminClient() {
                           Carpet area (sq. ft.)
                           <input
                             type="number"
+                            min={1}
                             defaultValue={home.carpetAreaSqFt ?? ""}
                             onBlur={(e) => {
                               if (e.target.value !== String(home.carpetAreaSqFt ?? ""))
@@ -307,7 +357,7 @@ export default function AdminClient() {
                           </select>
                         </label>
                         <label className="text-xs text-slate-500">
-                          GLB mesh IDs (comma-separated)
+                          GLB mesh IDs (for future 3D models)
                           <input
                             defaultValue={home.meshIds.join(", ")}
                             onBlur={(e) => {
@@ -341,23 +391,35 @@ export default function AdminClient() {
                           Show public display name
                         </label>
                         <label className="text-xs text-slate-500">
-                          Floor plan:{" "}
+                          Floor plan (JPG, PNG, WebP or SVG, max 8 MB):{" "}
                           <input
                             type="file"
                             accept=".webp,.png,.jpg,.jpeg,.svg"
-                            onChange={(e) => e.target.files?.[0] && upload("floor-plan", home.id, e.target.files[0])}
+                            onChange={onFile("floor-plan", home.id)}
                             className="text-xs"
                           />
                         </label>
                         <label className="text-xs text-slate-500">
-                          Add interior image:{" "}
+                          Add interior image (JPG, PNG or WebP, max 8 MB):{" "}
                           <input
                             type="file"
                             accept=".webp,.png,.jpg,.jpeg"
-                            onChange={(e) => e.target.files?.[0] && upload("interior", home.id, e.target.files[0])}
+                            onChange={onFile("interior", home.id)}
                             className="text-xs"
                           />
                         </label>
+                        {home === floor.homes.at(-1) && (
+                          <button
+                            onClick={() => {
+                              if (confirm(`Remove home ${home.homeCode} from the draft?`)) {
+                                patch({ op: "remove-home", homeId: home.id });
+                              }
+                            }}
+                            className="ml-auto text-xs font-semibold text-red-700 underline"
+                          >
+                            Remove home
+                          </button>
+                        )}
                       </div>
                       {(home.floorPlanFile || !!home.interiorFiles?.length) && (
                         <div className="mt-3 flex flex-wrap gap-3">

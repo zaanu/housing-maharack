@@ -1,37 +1,28 @@
 import "server-only";
-import fs from "node:fs";
-import path from "node:path";
-import { DATA_DIR } from "./dataDir";
-import { seedVastuProject, type VastuProjectState, type VastuFloor, type VastuHome } from "./vastuData";
+import {
+  seedVastuProject,
+  type VastuBuildingState,
+  type VastuFloor,
+  type VastuHome,
+  type VastuProjectState,
+} from "./vastuData";
 
-const STORE_FILE = path.join(DATA_DIR, "vastu-store.json");
-
-let cache: VastuProjectState | null = null;
-
-function load(): VastuProjectState {
-  if (cache) return cache;
-  try {
-    cache = JSON.parse(fs.readFileSync(STORE_FILE, "utf8")) as VastuProjectState;
-  } catch {
-    cache = seedVastuProject();
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(STORE_FILE, JSON.stringify(cache, null, 2));
-  }
-  return cache!;
-}
+// Nothing edits this project at runtime, so it is built from code rather than
+// persisted: a stored copy would only hide later corrections to the data.
+const project = seedVastuProject();
 
 export function getVastuProject(): VastuProjectState {
-  return load();
+  return project;
 }
 
 export function findVastuHome(
   state: VastuProjectState,
   homeId: string
-): { floor: VastuFloor; home: VastuHome } | null {
+): { building: VastuBuildingState; floor: VastuFloor; home: VastuHome } | null {
   for (const building of state.buildings) {
     for (const floor of building.floors) {
       const home = floor.homes.find((h) => h.id === homeId);
-      if (home) return { floor, home };
+      if (home) return { building, floor, home };
     }
   }
   return null;

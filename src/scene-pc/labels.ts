@@ -17,7 +17,19 @@ type Entry = {
   world: pc.Vec3;
   visible: boolean;
   baseScale: number;
+  minScale: number;
+  facing?: pc.Vec3;
 };
+
+type LabelOptions = {
+  /** Smallest scale at a distance; reading text needs 1, signage can shrink. */
+  minScale?: number;
+  /** Outward normal of the sign the text sits on; hidden when seen from behind. */
+  facing?: [number, number, number];
+};
+
+export const escapeHTML = (text: string) =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export class LabelLayer {
   private container: HTMLDivElement;
@@ -31,13 +43,20 @@ export class LabelLayer {
     parent.appendChild(this.container);
   }
 
-  add(html: string, baseScale = 1): LabelHandle {
+  add(html: string, baseScale = 1, { minScale = 0.55, facing }: LabelOptions = {}): LabelHandle {
     const el = document.createElement("div");
     el.style.cssText =
       "position:absolute;left:0;top:0;will-change:transform;pointer-events:none;visibility:hidden;";
     el.innerHTML = html;
     this.container.appendChild(el);
-    const entry: Entry = { el, world: new pc.Vec3(), visible: true, baseScale };
+    const entry: Entry = {
+      el,
+      world: new pc.Vec3(),
+      visible: true,
+      baseScale,
+      minScale,
+      facing: facing && new pc.Vec3(...facing),
+    };
     this.entries.add(entry);
     return {
       el,
@@ -62,7 +81,7 @@ export class LabelLayer {
       // behind-camera test
       this.tmp.sub2(e.world, camPos);
       const dist = this.tmp.length();
-      if (this.tmp.dot(camFwd) < 0.05 || dist < 0.5) {
+      if (this.tmp.dot(camFwd) < 0.05 || dist < 0.5 || (e.facing && this.tmp.dot(e.facing) > 0)) {
         e.el.style.visibility = "hidden";
         continue;
       }
@@ -73,7 +92,7 @@ export class LabelLayer {
         e.el.style.visibility = "hidden";
         continue;
       }
-      const scale = Math.max(0.55, Math.min(1.25, (14 / dist) * e.baseScale));
+      const scale = Math.max(e.minScale, Math.min(1.25, (14 / dist) * e.baseScale));
       e.el.style.visibility = "visible";
       e.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%,-50%) scale(${scale.toFixed(3)})`;
     }

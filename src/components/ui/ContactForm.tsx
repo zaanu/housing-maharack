@@ -65,7 +65,7 @@ export default function ContactForm({
       >
         {busy ? "Sending…" : submitLabel}
       </button>
-      <p className="text-xs text-slate-500">Used only to contact you about this home.</p>
+      <p className="text-xs text-slate-500">Used only to contact you about this request.</p>
     </form>
   );
 }

@@ -69,11 +69,9 @@ const COM_CONFIGS: Record<FloorZone, { configs: string[]; areas: number[] }> = {
   crown:       { configs: ["Sky Lounge", "Sky Club Penthouse"], areas: [5800, 6400] },
 };
 
-const ORIENTATIONS = [
-  "East-facing panorama", "South-west corner", "North garden view", "West sunset view",
-  "City skyline views", "Brahmasthan courtyard view", "Dual aspect",
-  "Full-floor panoramic", "Private sky terrace",
-];
+// Follows the unit's place on the floor (see vastuUnitRect / vastuHalfRect).
+const CORNERS = ["South-west corner", "South-east corner", "North-west corner", "North-east corner"];
+const SIDES = ["West side, dual aspect", "East side, dual aspect"];
 
 const AVAIL_CYCLE: Availability[] = ["available", "available", "reserved", "sold"];
 
@@ -83,7 +81,7 @@ const ISHAN_NAMES: Record<number, string[]> = {
   20: ["Varuna Residence", "Jal Suite", "Neer Home", "Amrit Villa"],
   40: ["Shanti Abode", "Prana Home", "Bodhi Suite", "Dharma Residence"],
   50: ["Surya Sky Home", "Chandra Terrace", "Tara Suite", "Indra Penthouse"],
-  55: ["Brahma Sky Villa", "Vishnu Estate"],
+  56: ["Brahma Sky Villa", "Vishnu Estate"],
   65: ["Ishan Crown Penthouse", "Kailash Sky Penthouse"],
 };
 
@@ -91,7 +89,7 @@ const NAIRUTYA_NAMES: Record<number, string[]> = {
   20: ["Prithvi Home", "Dharti Suite", "Bhumi Villa", "Mati Residence"],
   40: ["Heritage Abode", "Sandalwood Home", "Teak Suite", "Rosewood Residence"],
   50: ["Maharack Sky Estate", "Imperial Terrace", "Sovereign Suite", "Crown Home"],
-  55: ["Nairutya Sky Villa", "Grand Estate"],
+  56: ["Nairutya Sky Villa", "Grand Estate"],
   65: ["Nairutya Crown Penthouse", "Mahal Sky Penthouse"],
 };
 
@@ -99,7 +97,7 @@ const AGNI_NAMES: Record<number, string[]> = {
   15: ["Agni Business Hub", "Tejas Office", "Shakti Suite", "Power Centre"],
   35: ["Vastu Corporate HQ", "Mandala Office", "Zenith Suite", "Apex Centre"],
   50: ["Sky Business Club", "Executive Vault", "Penthouse Office", "Crown Corporate"],
-  55: ["Agni Sky Suite", "Tapas Executive"],
+  56: ["Agni Sky Suite", "Tapas Executive"],
   65: ["Agni Observation Lounge", "Sky Club Crown"],
 };
 
@@ -107,7 +105,7 @@ const VAYU_NAMES: Record<number, string[]> = {
   15: ["Vayu Business Centre", "Wind Tower Office", "Breeze Suite", "Zephyr Hub"],
   35: ["NW Corporate Park", "Innovation Floor", "Nexus Suite", "Altitude Centre"],
   50: ["Sky Business Suite", "Executive Penthouse Office", "Apex Sky Suite", "Crown Office"],
-  55: ["Vayu Sky Villa", "Pavan Executive"],
+  56: ["Vayu Sky Suite", "Pavan Executive"],
   65: ["Vayu Sky Lounge", "Crown Club Penthouse"],
 };
 
@@ -154,7 +152,7 @@ function buildResidentialFloor(
       configuration: configs[i % configs.length],
       carpetAreaSqFt: areas[i % areas.length],
       builtUpAreaSqFt: Math.round(areas[i % areas.length] * 1.22),
-      orientation: ORIENTATIONS[(number * 3 + i * 7) % ORIENTATIONS.length],
+      orientation: (count === 2 ? SIDES : CORNERS)[i],
       availability: AVAIL_CYCLE[(i + number) % 4],
       meshIds: [`${buildingId}__floor-${nn}__home-${l}`],
     })),
@@ -198,7 +196,7 @@ function buildCommercialFloor(
       configuration: configs[i % configs.length],
       carpetAreaSqFt: areas[i % areas.length],
       builtUpAreaSqFt: Math.round(areas[i % areas.length] * 1.2),
-      orientation: ORIENTATIONS[(number * 5 + i * 11) % ORIENTATIONS.length],
+      orientation: (count === 2 ? SIDES : CORNERS)[i],
       availability: AVAIL_CYCLE[(i + number + 1) % 4],
       meshIds: [`${buildingId}__floor-${nn}__home-${l}`],
     })),

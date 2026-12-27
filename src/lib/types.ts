@@ -36,6 +36,8 @@ export type PublicFloor = {
   featured: boolean;
   /** Duplex penthouse level spanning two floors, shown as a section cutaway. */
   penthouse?: boolean;
+  /** Two homes share the floor left/right instead of in quadrants. */
+  split?: boolean;
   homes: PublicHome[];
 };
 
@@ -43,6 +45,8 @@ export type PublicProject = {
   projectName: string;
   towerName: string;
   residentDisplayMode: ResidentDisplayMode;
+  /** Set when this is the unpublished draft, shown to a signed-in admin. */
+  preview?: boolean;
   floors: PublicFloor[];
 };
 

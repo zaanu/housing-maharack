@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdmin } from "@/server/auth";
 import { getDraft, getPublished, updateDraft, findHome } from "@/server/store";
+import { maxHomes } from "@/lib/layout";
 import type { Availability, ResidentDisplayMode } from "@/lib/types";
 
 // Admin-only: returns full internal records (including internalResidentReference)
@@ -33,11 +34,13 @@ type PatchOp =
       }>;
     }
   | { op: "add-home"; floorId: string }
-  | { op: "add-floor" };
+  | { op: "remove-home"; homeId: string }
+  | { op: "add-floor" }
+  | { op: "remove-floor"; floorId: string };
 
 const AVAILABILITIES: Availability[] = ["available", "reserved", "sold", "private"];
 const MODES: ResidentDisplayMode[] = ["fictional-demo", "approved-display-name", "hidden"];
-const LETTERS = ["a", "b", "c", "d", "e", "f", "g", "h"];
+const LETTERS = ["a", "b", "c", "d"];
 
 function area(value: number | null): number | undefined {
   if (value === null) return undefined;
@@ -64,7 +67,10 @@ export async function PATCH(req: NextRequest) {
           const f = body.fields ?? {};
           if (typeof f.publicDisplayName === "string") hit.home.publicDisplayName = f.publicDisplayName.slice(0, 80) || undefined;
           if (typeof f.showPublicName === "boolean") hit.home.showPublicName = f.showPublicName;
-          if (typeof f.configuration === "string") hit.home.configuration = f.configuration.slice(0, 40);
+          if (typeof f.configuration === "string") {
+            if (!f.configuration.trim()) throw new Error("Configuration cannot be empty");
+            hit.home.configuration = f.configuration.trim().slice(0, 40);
+          }
           if (f.carpetAreaSqFt !== undefined) hit.home.carpetAreaSqFt = area(f.carpetAreaSqFt);
           if (f.builtUpAreaSqFt !== undefined) hit.home.builtUpAreaSqFt = area(f.builtUpAreaSqFt);
           if (typeof f.orientation === "string") hit.home.orientation = f.orientation.slice(0, 80) || undefined;
@@ -87,7 +93,7 @@ export async function PATCH(req: NextRequest) {
         case "add-home": {
           const floor = d.floors.find((fl) => fl.id === body.floorId);
           if (!floor) throw new Error("Floor not found");
-          if (floor.homes.length >= LETTERS.length) throw new Error("Floor is full");
+          if (floor.homes.length >= maxHomes(floor)) throw new Error("Floor is full");
           const nn = String(floor.number).padStart(2, "0");
           const letter = LETTERS[floor.homes.length];
           floor.homes.push({
@@ -112,6 +118,23 @@ export async function PATCH(req: NextRequest) {
             featured: false,
             homes: [],
           });
+          break;
+        }
+        // Homes and floors come off in the reverse of the order they go on, so
+        // letters, floor numbers and the ids built from them stay unique.
+        case "remove-home": {
+          const hit = findHome(d, body.homeId);
+          if (!hit) throw new Error("Home not found");
+          if (hit.floor.homes.at(-1) !== hit.home) throw new Error("Only the last home on a floor can be removed");
+          hit.floor.homes.pop();
+          break;
+        }
+        case "remove-floor": {
+          const floor = d.floors.find((fl) => fl.id === body.floorId);
+          if (!floor) throw new Error("Floor not found");
+          if (d.floors.some((fl) => fl.number > floor.number)) throw new Error("Only the top floor can be removed");
+          if (floor.homes.length > 0) throw new Error("Remove the homes on this floor first");
+          d.floors = d.floors.filter((fl) => fl !== floor);
           break;
         }
         default:

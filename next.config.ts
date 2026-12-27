@@ -27,6 +27,11 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // live data and admin records; image responses set their own policy
+        source: "/api/:path((?!files/).*)",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
+      {
         // scene assets are large and change rarely
         source: "/:dir(textures|hdri)/:file*",
         headers: [{ key: "Cache-Control", value: "public, max-age=2592000" }],

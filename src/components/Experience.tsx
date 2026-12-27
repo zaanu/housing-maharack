@@ -2,16 +2,17 @@
 
 import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import type { PublicFloor, PublicHome, PublicProject } from "@/lib/types";
 import { installErrorMonitor, track, webglSupported } from "@/lib/client";
-import { AVAILABILITY_COLOR } from "@/lib/layout";
+import { AVAILABILITY_COLOR, AVAILABILITY_LABEL } from "@/lib/layout";
 import type { SceneMode } from "@/scene-pc/theme";
 import { detectQuality, type Quality } from "@/scene-pc/quality";
 import type { SceneController } from "./PlayCanvasScene";
 import FloorSelector from "./ui/FloorSelector";
 import HomePanel from "./ui/HomePanel";
 import FloorPlanSVG from "./ui/FloorPlanSVG";
+import Modal from "./ui/Modal";
 
 const PlayCanvasScene = dynamic(() => import("./PlayCanvasScene"), { ssr: false });
 
@@ -54,6 +55,7 @@ function ModeSwitch({ mode, onChange }: { mode: SceneMode; onChange: (m: SceneMo
       {(Object.keys(MODE_LABEL) as SceneMode[]).map((m) => (
         <button
           key={m}
+          aria-pressed={mode === m}
           onClick={() => onChange(m)}
           className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
             mode === m ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
@@ -81,34 +83,22 @@ function Legend() {
 
 function HelpOverlay({ onClose }: { onClose: () => void }) {
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-6 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        className="pointer-events-auto max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+    <Modal title="Exploring Maharack Heights" onClose={onClose}>
+      <ul className="space-y-2 text-sm text-slate-600">
+        <li><strong className="text-slate-800">Rotate</strong> — drag (one finger)</li>
+        <li><strong className="text-slate-800">Pan</strong> — right-drag or two-finger drag</li>
+        <li><strong className="text-slate-800">Zoom</strong> — scroll or pinch</li>
+        <li><strong className="text-slate-800">Slice the tower</strong> — tap any floor, or use the floor selector</li>
+        <li><strong className="text-slate-800">Inspect a home</strong> — tap a home on the open floor</li>
+        <li><strong className="text-slate-800">Amenities</strong> — tap or hover the pool, gym or playground for details</li>
+      </ul>
+      <button
+        onClick={onClose}
+        className="mt-5 w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700"
       >
-        <h2 className="text-base font-bold text-slate-900">Exploring Maharack Heights</h2>
-        <ul className="mt-3 space-y-2 text-sm text-slate-600">
-          <li><strong className="text-slate-800">Rotate</strong> — drag (one finger)</li>
-          <li><strong className="text-slate-800">Pan</strong> — right-drag or two-finger drag</li>
-          <li><strong className="text-slate-800">Zoom</strong> — scroll or pinch</li>
-          <li><strong className="text-slate-800">Slice the tower</strong> — tap any floor, or use the floor selector</li>
-          <li><strong className="text-slate-800">Inspect a home</strong> — tap a home on the open floor</li>
-          <li><strong className="text-slate-800">Amenities</strong> — hover the pool, gym or playground for details</li>
-        </ul>
-        <button
-          onClick={onClose}
-          className="mt-5 w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700"
-        >
-          Start exploring
-        </button>
-      </div>
-    </motion.div>
+        Start exploring
+      </button>
+    </Modal>
   );
 }
 
@@ -117,17 +107,16 @@ export default function Experience() {
   const [loadError, setLoadError] = useState(false);
   const [use3D, setUse3D] = useState(true);
   const [sceneReady, setSceneReady] = useState(false);
-  const [deviceType, setDeviceType] = useState<string>("");
   const [selectedFloorId, setSelectedFloorId] = useState<string | null>(null);
   const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null);
-  const [previewMode, setPreviewMode] = useState(false);
+  const [previewRequested, setPreviewRequested] = useState(false);
   const [sceneMode, setSceneMode] = useState<SceneMode>("dusk");
   const [quality, setQuality] = useState<Quality | "auto">("auto");
   const [progress, setProgress] = useState<{ loaded: number; total: number }>({ loaded: 0, total: 0 });
   const [showHelp, setShowHelp] = useState(false);
   const [fullscreenOk, setFullscreenOk] = useState(false);
   const controllerRef = useRef<SceneController | null>(null);
-  const shellRef = useRef<HTMLDivElement>(null);
+  const shellRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     installErrorMonitor();
@@ -135,9 +124,12 @@ export default function Experience() {
     setQuality(detectQuality());
     setFullscreenOk(document.fullscreenEnabled ?? false);
     const preview = new URLSearchParams(location.search).get("preview") === "1";
-    setPreviewMode(preview);
+    setPreviewRequested(preview);
     fetch(`/api/project${preview ? "?preview=1" : ""}`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`Project request failed: ${r.status}`);
+        return r.json();
+      })
       .then(setProject)
       .catch(() => setLoadError(true));
   }, []);
@@ -146,7 +138,8 @@ export default function Experience() {
   const selectedFloor = floors.find((f) => f.id === selectedFloorId) ?? null;
   const selectedHome = selectedFloor?.homes.find((h) => h.id === selectedHomeId) ?? null;
 
-  const stageIndex = selectedHome ? 4 : selectedFloor ? 2 : sceneReady || !use3D ? 1 : 0;
+  // opening a floor slices the building, which leaves picking a home as the next step
+  const stageIndex = selectedHome ? 4 : selectedFloor ? 3 : 0;
 
   const selectFloor = (floor: PublicFloor) => {
     setSelectedFloorId(floor.id);
@@ -172,7 +165,8 @@ export default function Experience() {
   const streaming = sceneReady && progress.total > 0 && progress.loaded < progress.total;
 
   return (
-    <div ref={shellRef} className="relative h-dvh w-full overflow-hidden bg-[#241a3e]">
+    <MotionConfig reducedMotion="user">
+    <main ref={shellRef} className="relative h-dvh w-full overflow-hidden bg-[#241a3e]">
       {/* 3D scene or 2D fallback */}
       {project && use3D && (
         <SceneErrorBoundary onError={() => setUse3D(false)}>
@@ -186,10 +180,7 @@ export default function Experience() {
               onSelectFloor={selectFloor}
               onSelectHome={selectHome}
               onClearSelection={() => setSelectedHomeId(null)}
-              onReady={(info) => {
-                setSceneReady(true);
-                setDeviceType(info.deviceType);
-              }}
+              onReady={() => setSceneReady(true)}
               onProgress={(loaded, total) => setProgress({ loaded, total })}
               onController={(c) => (controllerRef.current = c)}
               onBootError={() => setUse3D(false)}
@@ -198,7 +189,7 @@ export default function Experience() {
         </SceneErrorBoundary>
       )}
       {project && !use3D && (
-        <div className="absolute inset-0 overflow-y-auto px-4 pb-40 pt-28 md:px-8">
+        <div className="absolute inset-0 overflow-y-auto px-4 pb-40 pt-40 md:px-8">
           <div className="mx-auto max-w-2xl">
             <p className="mb-3 rounded-xl bg-amber-50 px-4 py-2 text-xs text-amber-800">
               3D view is unavailable on this device — showing the 2D floor plan explorer instead.
@@ -253,79 +244,84 @@ export default function Experience() {
               <h1 className="text-base font-bold leading-tight text-slate-900 md:text-lg">
                 {project?.projectName ?? "Maharack Heights"}
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 {project?.towerName ?? "Tower A"} · Interactive Digital Twin
-                {deviceType && (
-                  <span className="ml-2 hidden rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:inline">
-                    {deviceType}
-                  </span>
+                {project?.preview && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">PREVIEW</span>}
+                {previewRequested && project && !project.preview && (
+                  <a href="/admin/homes" className="ml-2 font-semibold text-amber-800 underline">
+                    Sign in to preview the draft
+                  </a>
                 )}
-                {previewMode && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">PREVIEW</span>}
               </p>
             </div>
-            <nav className="hidden md:block">
-              <ol className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/85 px-3.5 py-1.5 text-[11px] shadow backdrop-blur">
+            <nav className="hidden lg:block">
+              <ol className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/95 px-3.5 py-1.5 text-[11px] shadow backdrop-blur">
                 {STAGES.map((s, i) => (
-                  <li key={s} className="flex items-center gap-1">
+                  <li key={s} aria-current={i === stageIndex ? "step" : undefined} className="flex items-center gap-1">
                     {i > 0 && <span className="text-slate-300">→</span>}
-                    <span className={i <= stageIndex ? "font-semibold text-slate-900" : "text-slate-400"}>{s}</span>
+                    <span className={i <= stageIndex ? "font-semibold text-slate-900" : "text-slate-500"}>{s}</span>
                   </li>
                 ))}
               </ol>
             </nav>
           </div>
+          {/* phones stack these; wider screens use two rows, clear of the home panel */}
           <div className="flex flex-col items-end gap-2">
-            <div className="hidden sm:block">
-              <Legend />
+            <div className="flex items-center gap-2">
+              <div className="hidden sm:block">
+                <Legend />
+              </div>
+              <a
+                href="/vastu-heights"
+                className="pointer-events-auto rounded-full bg-[#2A2420]/90 px-3.5 py-1.5 text-[11px] font-semibold text-amber-200 shadow backdrop-blur hover:bg-[#2A2420] hover:text-amber-100 transition-colors"
+              >
+                Vastu Heights →
+              </a>
             </div>
-            {use3D && <ModeSwitch mode={sceneMode} onChange={setSceneMode} />}
-            {use3D && (
-              <div className="pointer-events-auto flex items-center gap-1.5">
-                <select
-                  value={quality}
-                  onChange={(e) => setQuality(e.target.value as Quality)}
-                  aria-label="Render quality"
-                  className="rounded-full bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 shadow backdrop-blur"
-                >
-                  {quality === "auto" && <option value="auto">Auto</option>}
-                  {(Object.keys(QUALITY_LABEL) as Quality[]).map((q) => (
-                    <option key={q} value={q}>
-                      {QUALITY_LABEL[q]}
-                    </option>
-                  ))}
-                </select>
-                {fullscreenOk && (
+            <div className="flex flex-col items-end gap-2 md:flex-row md:items-center">
+              {use3D && <ModeSwitch mode={sceneMode} onChange={setSceneMode} />}
+              {use3D && (
+                <div className="pointer-events-auto flex items-center gap-1.5">
+                  <select
+                    value={quality}
+                    onChange={(e) => setQuality(e.target.value as Quality)}
+                    aria-label="Render quality"
+                    className="rounded-full bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 shadow backdrop-blur"
+                  >
+                    {quality === "auto" && <option value="auto">Auto</option>}
+                    {(Object.keys(QUALITY_LABEL) as Quality[]).map((q) => (
+                      <option key={q} value={q}>
+                        {QUALITY_LABEL[q]}
+                      </option>
+                    ))}
+                  </select>
+                  {fullscreenOk && (
+                    <button
+                      onClick={toggleFullscreen}
+                      aria-label="Toggle fullscreen"
+                      title="Fullscreen"
+                      className="rounded-full bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 shadow backdrop-blur hover:text-slate-900"
+                    >
+                      ⛶
+                    </button>
+                  )}
                   <button
-                    onClick={toggleFullscreen}
-                    aria-label="Toggle fullscreen"
-                    title="Fullscreen"
+                    onClick={() => setShowHelp(true)}
+                    aria-label="Help"
+                    title="Help"
                     className="rounded-full bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 shadow backdrop-blur hover:text-slate-900"
                   >
-                    ⛶
+                    ?
                   </button>
-                )}
-                <button
-                  onClick={() => setShowHelp(true)}
-                  aria-label="Help"
-                  title="Help"
-                  className="rounded-full bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 shadow backdrop-blur hover:text-slate-900"
-                >
-                  ?
-                </button>
-              </div>
-            )}
-            <a
-              href="/vastu-heights"
-              className="pointer-events-auto rounded-full bg-[#2A2420]/90 px-3.5 py-1.5 text-[11px] font-semibold text-amber-200 shadow backdrop-blur hover:bg-[#2A2420] hover:text-amber-100 transition-colors"
-            >
-              Vastu Heights →
-            </a>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
       {/* floor selector */}
-      {project && (
+      {project && use3D && (
         <div className="absolute left-3 top-1/2 z-20 -translate-y-1/2 md:left-5">
           <FloorSelector
             floors={floors}
@@ -333,6 +329,34 @@ export default function Experience() {
             onSelect={selectFloor}
             onClear={clearAll}
           />
+        </div>
+      )}
+
+      {/* the open floor's homes live on the canvas; this list, visible only
+          while focused, is the keyboard and screen-reader route to them */}
+      {use3D && selectedFloor && (
+        <div
+          role="group"
+          aria-label={`Homes on ${selectedFloor.label}`}
+          className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:left-24 focus-within:top-1/2 focus-within:z-20 focus-within:flex focus-within:-translate-y-1/2 focus-within:flex-col focus-within:gap-1 focus-within:rounded-2xl focus-within:bg-white/95 focus-within:p-2 focus-within:shadow-lg"
+        >
+          {selectedFloor.homes.map((h) => (
+            <button
+              key={h.id}
+              onClick={() => selectHome(h)}
+              aria-pressed={h.id === selectedHomeId}
+              className="rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-slate-100"
+            >
+              {h.homeCode} · {h.label}, {AVAILABILITY_LABEL[h.availability]}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* phones have no room for the legend in the header */}
+      {selectedFloor && !selectedHome && (
+        <div className="pointer-events-none absolute bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+5.5rem)] left-1/2 z-20 -translate-x-1/2 whitespace-nowrap sm:hidden">
+          <Legend />
         </div>
       )}
 
@@ -361,7 +385,9 @@ export default function Experience() {
               title="Reset view"
               className="rounded-full px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-slate-900 hover:text-white"
             >
-              ⟲
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M3 8a5 5 0 1 0 1.6-3.7M3 2v3h3" />
+              </svg>
             </button>
           </div>
         </div>
@@ -390,7 +416,7 @@ export default function Experience() {
       <HomePanel home={selectedHome} floor={selectedFloor} onClose={() => setSelectedHomeId(null)} />
 
       {/* help overlay */}
-      <AnimatePresence>{showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}</AnimatePresence>
+      {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
 
       {/* loading / error overlay */}
       <AnimatePresence>
@@ -418,6 +444,7 @@ export default function Experience() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </main>
+    </MotionConfig>
   );
 }

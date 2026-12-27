@@ -50,7 +50,7 @@ export function addHalo(
   m.emissiveMap = glow;
   m.opacity = opacity;
   m.opacityMap = glow;
-  m.blendType = pc.BLEND_ADDITIVE;
+  m.blendType = pc.BLEND_ADDITIVEALPHA;
   m.depthWrite = false;
   m.cull = pc.CULLFACE_NONE;
   m.update();
